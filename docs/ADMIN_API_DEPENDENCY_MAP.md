@@ -1,6 +1,6 @@
 # Admin API dependency map
 
-Read-only source audit of legacy frontend `../client/src` (2026-12-01). Paths in this document are the **business paths passed to `apiClient`**; legacy `src/services/http-config.ts` supplies the `/api/v1` base and `next.config.ts` rewrites it. Retain the Java business method/path/body contracts when adding the future Next gateway. This is not a claim that the backend was queried. All JSON service methods unwrap `ApiResponse<T>` (`{success,message,data,timestamp}`); errors use `ApiErrorData` (`code,path,details`). Types below are declared in the named feature `types/*-types.ts` files. Dynamic `:id` segments are URL path values, not query parameters. “Load” includes refetch/filter changes; “action” means form or dialog submission.
+Read-only source audit of legacy frontend `../client/src` (2026-12-01), compared with clean legacy Java source `../server` at `8cc3e8da8965eeca3d67fc1c652c22bad8e74548`. Paths in this document are the **business paths passed to `apiClient`**; legacy `src/services/http-config.ts` supplies the `/api/v1` base and `next.config.ts` rewrites it. Retain the Java business method/path/body contracts when adding the future Next gateway. No live backend was queried. All JSON service methods unwrap `ApiResponse<T>` (`{success,message,data,timestamp}`); errors use `ApiErrorData` (`code,path,details`). Types below are declared in the named feature `types/*-types.ts` files. Dynamic `:id` segments are URL path values, not query parameters. “Load” includes refetch/filter changes; “action” means form or dialog submission.
 
 ## Route-to-request inventory
 
@@ -68,7 +68,7 @@ Source paths: `src/features/{employees,departments,shifts,office-locations,work-
 | `GET /admin/attendance/:attendanceId` | None | `AttendanceResponse` |
 | `PATCH /admin/attendance/:attendanceId/correction` | `AttendanceCorrectionRequest` | `AttendanceResponse` |
 | `GET /admin/employees/:employeeId/attendance` | `AttendanceHistoryParams`: optional `fromDate,toDate,page,limit,sortBy,sortDirection` | `AttendancePageResponse` |
-| `GET /admin/attendance/correction-requests` | Optional `employeeId,departmentId,fromDate,toDate,status,page,limit` | `AttendanceCorrectionPageResponse` |
+| `GET /admin/attendance/correction-requests` | Optional `employeeId,departmentId,fromDate,toDate,status,page,limit` | Frontend declares `AttendanceCorrectionPageResponse`; Java returns Spring `Page<AttendanceCorrectionResponse>` directly—see mismatch below. |
 | `POST /admin/attendance/correction-requests/:id/{approve,reject}` | `ReviewAttendanceCorrectionRequest` (`response?`) or `{}` | `AttendanceCorrectionResponse` |
 | `GET /admin/attendance/reports/monthly` | `AttendanceMonthlyReportParams`: `month` (`YYYY-MM`), optional `departmentId,employeeCode` | `AttendanceMonthlyReport` (`dates`, `employees`, `summary`) |
 | `GET /admin/leaves` | `LeaveSearchParams`: optional `employeeId,employeeCode,status,leaveType,fromDate,toDate,page,limit,sortBy,sortDirection` | `LeaveRequestPageResponse` |
@@ -97,6 +97,12 @@ Source paths: `src/features/{employees,departments,shifts,office-locations,work-
 | `GET /admin/reports/:type` | `type` in `attendance`, `leave`, `payroll`, `employee_summary`, `complete_monthly_report`; `month,year` integers; `responseType: blob` | `Blob` (CSV in current UI) |
 
 `GET /admin/holidays/:holidayId` exists in `holiday-service.ts` and returns `AdminHolidayResponse`, but no current admin route calls it. Likewise `listEmployeeHolidays`, `getMyEmployeeProfile`, employee attendance/leave/payroll methods in mixed service files are outside the admin application. Do not fabricate admin screens to use them.
+
+## Java source comparison
+
+- **Confirmed in checked-in source:** the Java admin controllers expose the method/path/query names listed above; `com.hrms.common.responses.ApiResponse` and `ApiError` have the frontend's declared envelope/error fields. Custom employee, department, shift, office, attendance, leave, and holiday page DTOs use `content,page,limit,totalElements,totalPages,first,last`; payroll uses `items,page,limit,totalItems,totalPages,hasNext,hasPrevious`. The five CSV type names in `MonthlyCsvReportService.Type` match the report cards. CSV and XLSX controllers return bytes with their corresponding MIME types and attachment headers, outside the JSON envelope.
+- **Confirmed mismatch:** `AdminAttendanceCorrectionController.list` declares `ApiResponse<org.springframework.data.domain.Page<AttendanceCorrectionResponse>>`, while `src/features/attendance/types/attendance-types.ts` declares a custom `AttendanceCorrectionPageResponse` with `page` and `limit`. The current dialog reads only `content`, so this declaration has not established a user-visible failure. Capture the actual serialized Page shape in a later contract test before deciding whether to correct the frontend type or adapt at the gateway.
+- **Unverified at the wire:** Jackson serialization of nullable Java fields, `LocalDate`, `Instant`, `BigDecimal`, and `Set<DayOfWeek>` against the frontend's string/number/array declarations; binary file contents; and any deployed version's behavior. Several Java nullable fields are typed as optional but not nullable in TypeScript. Do not claim production compatibility from source alone. See `ADMIN_MIGRATION_DECISIONS_REQUIRED.md` for the precise decision and test boundary.
 
 ## Current page query details
 
