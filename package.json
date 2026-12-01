@@ -1,0 +1,19 @@
+{
+  "name": "hrms-new",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/admin-web",
+    "apps/employee-mobile",
+    "packages/contracts"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev --workspace @hrms/admin-web",
+    "build:admin": "npm run build --workspace @hrms/admin-web",
+    "typecheck:admin": "npm run typecheck --workspace @hrms/admin-web",
+    "lint:admin": "npm run lint --workspace @hrms/admin-web"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}

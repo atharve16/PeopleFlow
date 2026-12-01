@@ -1,0 +1,6 @@
+{
+  "name": "@hrms/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reserved for portable HRMS DTOs, schemas, and pure utilities."
+}
