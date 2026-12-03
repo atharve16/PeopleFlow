@@ -1,12 +1,13 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { COOKIE_NAME } from "@/lib/auth/service";
-import { allowedAdminRoute, allowedAdminRouteCount } from "./allowlist";
+import { allowedAdminRoute, allowedAdminRouteCount, allowedEmployeeRoute } from "./allowlist";
+import { issueEmployeeAccessToken } from "@/lib/auth/employee-token";
 import { OPTIONS } from "@/app/api/v1/[...path]/route";
 
-const auth = vi.hoisted(() => ({ validate: vi.fn() }));
-vi.mock("@/lib/auth/runtime", () => ({ authService: async () => auth }));
-import { forwardAdminRequest } from "./forward";
+const auth = vi.hoisted(() => ({ validate: vi.fn(), validateSessionId: vi.fn() }));
+vi.mock("@/lib/auth/runtime", () => ({ authService: async () => auth, employeeAuthService: async () => auth }));
+import { forwardAdminRequest, forwardBusinessRequest } from "./forward";
 
 const safeUser = { id: "507f1f77bcf86cd799439011", role: "ADMIN", status: "ACTIVE", applicationType: "admin" };
 const secret = "local-test-shared-secret-at-least-32-characters";
@@ -23,8 +24,35 @@ beforeEach(() => {
   process.env.AUTH_ALLOWED_ORIGIN = "http://localhost:3000";
   process.env.INTERNAL_JAVA_API_URL = "http://127.0.0.1:8080/";
   process.env.INTERNAL_API_SHARED_SECRET = secret;
+  process.env.EXPO_ACCESS_TOKEN_SECRET = "employee-test-secret-at-least-32-characters";
   auth.validate.mockResolvedValue({ user: safeUser });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: true, data: ["ok"] }), { status: 200, headers: { "content-type": "application/json" } })));
+});
+
+describe("employee gateway", () => {
+  it("allows only reviewed employee paths and forwards the current employee actor", async () => {
+    expect(allowedEmployeeRoute("GET", ["notifications", "unread-count"])).toBe(true);
+    expect(allowedEmployeeRoute("PATCH", ["notifications", "item-1", "read"])).toBe(true);
+    expect(allowedEmployeeRoute("POST", ["admin", "employees"])).toBe(false);
+    const employeeId = "507f1f77bcf86cd799439012";
+    auth.validateSessionId.mockResolvedValue({ user: { id: employeeId, role: "EMPLOYEE", status: "ACTIVE", applicationType: "employee" } });
+    const token = issueEmployeeAccessToken("507f1f77bcf86cd799439011").accessToken;
+    const request = new NextRequest("http://localhost:3000/api/v1/notifications/unread-count", { headers: { authorization: `Bearer ${token}` } });
+    const result = await forwardBusinessRequest(request, ["notifications", "unread-count"]);
+    expect(result.status).toBe(200);
+    const headers = new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers);
+    expect(headers.get("x-hrms-internal-user-id")).toBe(employeeId);
+    expect(headers.get("x-hrms-internal-application")).toBe("employee");
+    expect(headers.has("authorization")).toBe(false);
+  });
+  it("rejects a browser cookie or forged employee identity", async () => {
+    const token = issueEmployeeAccessToken("507f1f77bcf86cd799439011").accessToken;
+    const mixed = new NextRequest("http://localhost:3000/api/v1/notifications", { headers: { authorization: `Bearer ${token}`, cookie: `${COOKIE_NAME}=admin` } });
+    expect((await forwardBusinessRequest(mixed, ["notifications"])).status).toBe(401);
+    const forged = new NextRequest("http://localhost:3000/api/v1/notifications", { headers: { authorization: `Bearer ${token}`, "x-hrms-internal-user-id": "forged" } });
+    expect((await forwardBusinessRequest(forged, ["notifications"])).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 afterEach(() => vi.unstubAllGlobals());
 

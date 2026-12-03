@@ -16,7 +16,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/admin/employees/{employeeId}/leave-balance")
 @Tag(name = "Admin leave balances")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminEmployeeLeaveBalanceController {
     private final LeaveService service;

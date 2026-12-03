@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authService } from "@/lib/auth/runtime";
+import { authService, employeeAuthService } from "@/lib/auth/runtime";
 import { AuthFailure, COOKIE_NAME } from "@/lib/auth/service";
+import { employeeSessionIdFromAccessToken } from "@/lib/auth/employee-token";
 import { csrf, failure, response } from "@/lib/auth/http";
-import { allowedAdminRoute } from "./allowlist";
+import { allowedAdminRoute, allowedEmployeeRoute } from "./allowlist";
 
 const requestHeaders = ["accept", "content-type", "if-none-match", "if-modified-since", "range"];
 const responseHeaders = ["content-type", "content-disposition", "etag", "last-modified", "accept-ranges", "content-range", "x-request-id"];
@@ -16,16 +17,36 @@ function upstreamUrl(path: readonly string[], search: string): URL {
   return new URL(`/api/v1/${path.map(encodeURIComponent).join("/")}${search}`, base);
 }
 
-export async function forwardAdminRequest(request: NextRequest, path: string[]): Promise<NextResponse> {
-  try {
-    if (!allowedAdminRoute(request.method, path)) throw new AuthFailure(404, "NOT_FOUND", "API route not found");
-    if (request.headers.has("authorization") || [...request.headers.keys()].some((key) => key.toLowerCase().startsWith("x-hrms-internal-"))) throw new AuthFailure(400, "INVALID_REQUEST", "Untrusted identity headers are not accepted");
-    if (request.method !== "GET") csrf(request);
+export async function forwardBusinessRequest(request: NextRequest, path: string[]): Promise<NextResponse> {
+  const application = allowedAdminRoute(request.method, path) ? "admin" : allowedEmployeeRoute(request.method, path) ? "employee" : null;
+  return forwardRequest(request, path, application);
+}
 
-    const token = request.cookies.get(COOKIE_NAME)?.value;
-    if (!token) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
-    const session = await (await authService()).validate(token);
-    if (!session || session.user.role !== "ADMIN" || session.user.status !== "ACTIVE" || session.user.applicationType !== "admin" || !session.user.id) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+export async function forwardAdminRequest(request: NextRequest, path: string[]): Promise<NextResponse> {
+  return forwardRequest(request, path, allowedAdminRoute(request.method, path) ? "admin" : null);
+}
+
+async function forwardRequest(request: NextRequest, path: string[], application: "admin" | "employee" | null): Promise<NextResponse> {
+  try {
+    if (!application) throw new AuthFailure(404, "NOT_FOUND", "API route not found");
+    if ([...request.headers.keys()].some((key) => key.toLowerCase().startsWith("x-hrms-internal-"))) throw new AuthFailure(400, "INVALID_REQUEST", "Untrusted identity headers are not accepted");
+    let userId: string;
+    if (application === "admin") {
+      if (request.headers.has("authorization")) throw new AuthFailure(400, "INVALID_REQUEST", "Untrusted identity headers are not accepted");
+      if (request.method !== "GET") csrf(request);
+      const token = request.cookies.get(COOKIE_NAME)?.value;
+      if (!token) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+      const session = await (await authService()).validate(token);
+      if (!session || session.user.role !== "ADMIN" || session.user.status !== "ACTIVE" || session.user.applicationType !== "admin" || !session.user.id) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+      userId = session.user.id;
+    } else {
+      const authorization = request.headers.get("authorization");
+      if (request.cookies.has(COOKIE_NAME) || !authorization?.startsWith("Bearer ")) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+      const sessionId = employeeSessionIdFromAccessToken(authorization.slice(7));
+      const session = sessionId ? await (await employeeAuthService()).validateSessionId(sessionId) : null;
+      if (!session || session.user.role !== "EMPLOYEE" || session.user.applicationType !== "employee") throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+      userId = session.user.id;
+    }
 
     const secret = process.env.INTERNAL_API_SHARED_SECRET;
     if (!secret || secret.length < 32) throw new Error("INTERNAL_API_SHARED_SECRET must contain at least 32 characters");
@@ -35,8 +56,8 @@ export async function forwardAdminRequest(request: NextRequest, path: string[]):
       if (value) headers.set(name, value);
     }
     headers.set("X-HRMS-Internal-Secret", secret);
-    headers.set("X-HRMS-Internal-User-Id", session.user.id);
-    headers.set("X-HRMS-Internal-Application", "admin");
+    headers.set("X-HRMS-Internal-User-Id", userId);
+    headers.set("X-HRMS-Internal-Application", application);
 
     const body = request.method === "GET" ? undefined : await request.arrayBuffer();
     if (body && body.byteLength > 10 * 1024 * 1024) throw new AuthFailure(413, "REQUEST_TOO_LARGE", "Request body is too large");

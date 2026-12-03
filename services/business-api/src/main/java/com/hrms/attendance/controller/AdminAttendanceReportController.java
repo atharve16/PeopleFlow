@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/admin/attendance/reports")
 @Tag(name = "Admin attendance reports")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminAttendanceReportController {
     private final AttendanceReportService reports;

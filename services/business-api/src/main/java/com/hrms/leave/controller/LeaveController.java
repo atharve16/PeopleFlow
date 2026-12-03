@@ -18,7 +18,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/leaves")
 @Tag(name = "Employee leave")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('EMPLOYEE')")
 public class LeaveController {
     private final LeaveService service;

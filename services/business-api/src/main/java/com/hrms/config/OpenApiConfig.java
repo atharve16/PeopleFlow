@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class OpenApiConfig {
 
-    private static final String BEARER_SCHEME = "bearerAuth";
+    private static final String GATEWAY_SCHEME = "gatewaySecret";
 
     @Bean
     OpenAPI hrmsOpenApi() {
@@ -22,12 +22,11 @@ public class OpenApiConfig {
                         .version("v1")
                         .description("Employee attendance, leave, geofencing, notifications, and payroll API")
                         .contact(new Contact().name("HRMS Platform Team")))
-                .components(new Components().addSecuritySchemes(BEARER_SCHEME,
+                .components(new Components().addSecuritySchemes(GATEWAY_SCHEME,
                         new SecurityScheme()
-                                .name(BEARER_SCHEME)
-                                .type(SecurityScheme.Type.HTTP)
-                                .scheme("bearer")
-                                .bearerFormat("JWT")))
-                .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME));
+                                .name("X-HRMS-Internal-Secret")
+                                .in(SecurityScheme.In.HEADER)
+                                .type(SecurityScheme.Type.APIKEY)))
+                .addSecurityItem(new SecurityRequirement().addList(GATEWAY_SCHEME));
     }
 }

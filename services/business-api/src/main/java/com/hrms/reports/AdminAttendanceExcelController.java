@@ -22,7 +22,7 @@ import java.util.Locale;
 @RestController
 @RequestMapping("/api/v1/admin/reports/attendance")
 @PreAuthorize("hasRole('ADMIN')")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 public class AdminAttendanceExcelController {
     private static final MediaType XLSX = MediaType.parseMediaType(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

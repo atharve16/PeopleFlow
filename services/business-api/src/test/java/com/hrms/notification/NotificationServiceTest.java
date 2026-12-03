@@ -34,13 +34,12 @@ class NotificationServiceTest {
     @Mock NotificationRepository notifications;
     @Mock EmployeeRepository employees;
     @Mock CompanyTimeProvider time;
-    @Mock NotificationEmailService email;
     NotificationService service;
     Employee employee;
 
     @BeforeEach
     void setUp() {
-        service = new NotificationService(notifications, employees, time, email);
+        service = new NotificationService(notifications, employees, time);
         employee = employee(EMPLOYEE_ID, USER_ID, "e@example.com", EmploymentStatus.ACTIVE);
         lenient().when(employees.findByUserId(USER_ID)).thenReturn(Optional.of(employee));
         lenient().when(time.now()).thenReturn(Instant.parse("2030-01-01T00:00:00Z"));
@@ -85,9 +84,12 @@ class NotificationServiceTest {
         assertThat(captor.getAllValues()).extracting(Notification::getUserId).containsOnly(USER_ID);
         assertThat(captor.getAllValues()).extracting(Notification::getType)
                 .containsExactly(NotificationType.LEAVE_APPROVED, NotificationType.LEAVE_REJECTED);
-        verify(email).sendLeaveDecision("e@example.com", true, "CL", request.getStartDate(), request.getEndDate(), null);
-        verify(email).sendLeaveDecision("e@example.com", false, "CL", request.getStartDate(), request.getEndDate(),
-                "Coverage unavailable");
+        assertThat(captor.getAllValues()).extracting(Notification::getTitle)
+                .containsExactly("Leave request approved", "Leave request rejected");
+        assertThat(captor.getAllValues().get(0).getMessage()).isEqualTo("Your CL request from 2030-01-07 to 2030-01-08 was approved.");
+        assertThat(captor.getAllValues().get(1).getMessage()).isEqualTo("Your CL request from 2030-01-07 to 2030-01-08 was rejected. Remarks: Coverage unavailable");
+        assertThat(captor.getAllValues()).extracting(Notification::getReferenceId)
+                .containsOnly(request.getId());
     }
 
     @Test
@@ -103,8 +105,10 @@ class NotificationServiceTest {
         @SuppressWarnings("unchecked") ArgumentCaptor<List<Notification>> captor = ArgumentCaptor.forClass(List.class);
         verify(notifications).saveAll(captor.capture());
         assertThat(captor.getValue()).extracting(Notification::getUserId).containsExactly("other-user");
-        verify(email).sendHolidayAnnouncement("other@example.com", "Republic Day", holiday.getDate());
-        verify(email, never()).sendHolidayAnnouncement(eq(inactive.getEmail()), anyString(), any());
+        assertThat(captor.getValue()).extracting(Notification::getType).containsOnly(NotificationType.HOLIDAY_ANNOUNCEMENT);
+        assertThat(captor.getValue()).extracting(Notification::getTitle).containsOnly("Company holiday announced");
+        assertThat(captor.getValue()).extracting(Notification::getMessage).containsOnly("Republic Day on 2030-01-26 has been declared a paid company holiday.");
+        assertThat(captor.getValue()).extracting(Notification::getReferenceId).containsOnly(holiday.getId());
     }
 
     private static Employee employee(String id, String userId, String email, EmploymentStatus status) {

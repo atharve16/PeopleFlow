@@ -13,7 +13,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController @RequestMapping("/api/v1/admin/payroll") @PreAuthorize("hasRole('ADMIN')")
-@Tag(name="Admin payroll") @SecurityRequirement(name="bearerAuth")
+@Tag(name="Admin payroll") @SecurityRequirement(name="gatewaySecret")
 public class AdminPayrollController {
  private final PayrollService service;private final ClockSource clock;
  public AdminPayrollController(PayrollService service,ClockSource clock){this.service=service;this.clock=clock;}

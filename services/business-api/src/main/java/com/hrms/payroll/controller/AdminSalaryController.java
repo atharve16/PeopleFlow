@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController @RequestMapping("/api/v1/admin/employees/{employeeId}/salary") @PreAuthorize("hasRole('ADMIN')")
-@Tag(name="Admin salary") @SecurityRequirement(name="bearerAuth")
+@Tag(name="Admin salary") @SecurityRequirement(name="gatewaySecret")
 public class AdminSalaryController {
  private final SalaryStructureService service;private final ClockSource clock;
  public AdminSalaryController(SalaryStructureService service,ClockSource clock){this.service=service;this.clock=clock;}

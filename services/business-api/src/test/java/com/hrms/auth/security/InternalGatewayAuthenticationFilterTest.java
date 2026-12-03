@@ -97,7 +97,7 @@ class InternalGatewayAuthenticationFilterTest {
     }
 
     @Test
-    void futureEmployeeIdentityRequiresReciprocalActiveOwnership() {
+    void employeeIdentityRequiresReciprocalActiveOwnership() {
         User user = user("employee-id", UserRole.EMPLOYEE);
         user.setEmployeeId("emp-1");
         when(users.findById("employee-id")).thenReturn(Optional.of(user));
@@ -113,6 +113,36 @@ class InternalGatewayAuthenticationFilterTest {
         employee.setUserId("employee-id");
         employee.setEmploymentStatus(EmploymentStatus.INACTIVE);
         assertThat(filter.resolvePrincipal("employee-id", "employee")).isNull();
+    }
+
+    @Test
+    void employeeRouteAcceptsOnlyLinkedActiveEmployeeAndRejectsJavaAuth() throws Exception {
+        User user = user("employee-id", UserRole.EMPLOYEE);
+        user.setEmployeeId("emp-1");
+        when(users.findById("employee-id")).thenReturn(Optional.of(user));
+        Employee employee = new Employee();
+        employee.setId("emp-1"); employee.setUserId("employee-id");
+        employee.setEmail("employee@example.com"); employee.setEmploymentStatus(EmploymentStatus.ACTIVE);
+        when(employees.findByUserId("employee-id")).thenReturn(Optional.of(employee));
+
+        MockHttpServletRequest attendance = new MockHttpServletRequest("GET", "/api/v1/attendance/me");
+        attendance.addHeader("X-HRMS-Internal-Secret", SECRET);
+        attendance.addHeader("X-HRMS-Internal-User-Id", "employee-id");
+        attendance.addHeader("X-HRMS-Internal-Application", "employee");
+        AtomicReference<AuthPrincipal> observed = new AtomicReference<>();
+        filter.doFilter(attendance, new MockHttpServletResponse(), (req, res) ->
+                observed.set((AuthPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()));
+        assertThat(observed.get().userId()).isEqualTo("employee-id");
+
+        MockHttpServletRequest auth = new MockHttpServletRequest("POST", "/api/v1/auth/request-otp");
+        auth.addHeader("X-HRMS-Internal-Secret", SECRET);
+        auth.addHeader("X-HRMS-Internal-User-Id", "employee-id");
+        auth.addHeader("X-HRMS-Internal-Application", "employee");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+        filter.doFilter(auth, response, chain);
+        assertThat(response.getStatus()).isEqualTo(403);
+        verifyNoInteractions(chain);
     }
 
     private void assertRejected() throws Exception {

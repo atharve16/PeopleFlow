@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -38,9 +38,6 @@ export function DashboardHeader({ navigation }: { navigation: NavigationSection[
       </div>
 
       <div className="flex items-center gap-1 sm:gap-2">
-        <Button aria-label="Help and support" className="hidden sm:inline-flex" size="icon" variant="ghost">
-          <CircleHelp aria-hidden="true" className="size-5" />
-        </Button>
         <Button aria-label="Sign out" size="icon" variant="ghost" onClick={() => void signOut()}>
           <LogOut aria-hidden="true" className="size-5" />
         </Button>

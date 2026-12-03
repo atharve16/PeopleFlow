@@ -6,15 +6,15 @@ export const OTP_SECONDS = 300;
 export const COOLDOWN_SECONDS = 60;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const HASH_VERSION = "pf1:";
-const TOKEN_PREFIX = "hrms1.admin.";
 const REFRESH_REPLAY_GRACE_MS = 30_000;
 
 type UserDocument = { _id: ObjectId | string; email: string; normalizedEmail: string; role: string; status: string; employeeId?: ObjectId | string | null };
 type OtpDocument = { _id: ObjectId; normalizedEmail: string; otpHash: string; expiresAt: Date; attempts: number; active: boolean; consumedAt: Date | null; createdAt: Date; resendAllowedAt: Date };
 type SessionDocument = { _id: ObjectId; userId: string; tokenHash: string; tokenFamilyId: string; expiresAt: Date; sessionExpiresAt: Date; revokedAt: Date | null; createdAt: Date; replacedByTokenId: string | null };
 
-export type SafeUser = { id: string; email: string; role: "ADMIN"; status: "ACTIVE"; employeeId: string | null; applicationType: "admin" };
-export type SessionResult = { user: SafeUser; token: string; expiresInSeconds: number };
+export type ApplicationType = "admin" | "employee";
+export type SafeUser = { id: string; email: string; role: "ADMIN" | "EMPLOYEE"; status: "ACTIVE"; employeeId: string | null; applicationType: ApplicationType };
+export type SessionResult = { user: SafeUser; token: string; sessionId: string; expiresInSeconds: number };
 export class AuthFailure extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
 
 export function normalizeEmail(value: unknown): string | null {
@@ -26,18 +26,26 @@ export function normalizeEmail(value: unknown): string | null {
 }
 export function isAdminApplication(value: unknown): value is "admin" { return value === "admin"; }
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
-const safeUser = (user: UserDocument): SafeUser => ({ id: String(user._id), email: user.email, role: "ADMIN", status: "ACTIVE", employeeId: user.employeeId ? String(user.employeeId) : null, applicationType: "admin" });
-const isEligible = (user: UserDocument | null): user is UserDocument => Boolean(user && user.role === "ADMIN" && user.status === "ACTIVE");
+const safeUser = (user: UserDocument, applicationType: ApplicationType): SafeUser => ({ id: String(user._id), email: user.email, role: applicationType === "admin" ? "ADMIN" : "EMPLOYEE", status: "ACTIVE", employeeId: user.employeeId ? String(user.employeeId) : null, applicationType });
 
 export class AdminAuthService {
-  constructor(private db: Db, private client: MongoClient, private secret: string, private sendOtp: (email: string, otp: string) => Promise<void>, private now: () => Date = () => new Date()) {
+  constructor(private db: Db, private client: MongoClient, private secret: string, private sendOtp: (email: string, otp: string) => Promise<void>, private now: () => Date = () => new Date(), private applicationType: ApplicationType = "admin") {
     if (secret.length < 32) throw new Error("OTP_HASH_SECRET must contain at least 32 characters");
   }
   private users() { return this.db.collection<UserDocument>("users"); }
   private otps() { return this.db.collection<OtpDocument>("otp_verifications"); }
   private sessions() { return this.db.collection<SessionDocument>("refresh_tokens"); }
-  private otpHash(id: ObjectId, email: string, otp: string) { return HASH_VERSION + createHmac("sha256", this.secret).update(`pf1:${id.toHexString()}:${email}:admin:${otp}`).digest("hex"); }
-  private async eligibleByEmail(email: string) { const user = await this.users().findOne({ normalizedEmail: email }); return isEligible(user) ? user : null; }
+  private tokenPrefix() { return `hrms1.${this.applicationType}.`; }
+  private otpHash(id: ObjectId, email: string, otp: string) { return HASH_VERSION + createHmac("sha256", this.secret).update(`pf1:${id.toHexString()}:${email}:${this.applicationType}:${otp}`).digest("hex"); }
+  private async isEligible(user: UserDocument | null): Promise<boolean> {
+    if (!user || user.role !== (this.applicationType === "admin" ? "ADMIN" : "EMPLOYEE") || user.status !== "ACTIVE") return false;
+    if (this.applicationType === "admin") return true;
+    if (!user.employeeId) return false;
+    const employee = await this.db.collection<{ _id: ObjectId | string; userId: string; email: string; employmentStatus: string }>("employees").findOne({ userId: String(user._id) });
+    return Boolean(employee && String(employee._id) === String(user.employeeId) && employee.userId === String(user._id)
+      && employee.employmentStatus === "ACTIVE" && normalizeEmail(employee.email) === user.normalizedEmail);
+  }
+  private async eligibleByEmail(email: string) { const user = await this.users().findOne({ normalizedEmail: email }); return user && await this.isEligible(user) ? user : null; }
 
   // Fail closed when a deployment lacks the legacy indexes. Never create indexes in application startup.
   async verifyIndexes(): Promise<void> {
@@ -46,6 +54,10 @@ export class AdminAuthService {
     const hasTtl = (indexes: { key: Record<string, number>; expireAfterSeconds?: number }[]) => indexes.some((index) => index.key.expiresAt === 1 && index.expireAfterSeconds === 0);
     const hasCompound = (indexes: { key: Record<string, number> }[], first: string, second: string, direction: number) => indexes.some((index) => index.key[first] === 1 && index.key[second] === direction);
     if (!hasUnique(userIndexes, "normalizedEmail") || !hasUnique(userIndexes, "email") || !hasUnique(otpIndexes, "normalizedEmail", true) || !hasTtl(otpIndexes) || !hasCompound(otpIndexes, "normalizedEmail", "createdAt", -1) || !hasUnique(sessionIndexes, "tokenHash") || !hasTtl(sessionIndexes) || !hasCompound(sessionIndexes, "tokenFamilyId", "revokedAt", 1)) throw new Error("Required legacy authentication indexes are unavailable");
+    if (this.applicationType === "employee") {
+      const employeeIndexes = await this.db.collection("employees").listIndexes().toArray();
+      if (!hasUnique(employeeIndexes, "userId") || !hasUnique(userIndexes, "employeeId")) throw new Error("Required employee identity indexes are unavailable");
+    }
   }
 
   async requestOtp(email: string): Promise<void> {
@@ -94,29 +106,42 @@ export class AdminAuthService {
     }
     const consumed = await this.otps().updateOne({ _id: challenge._id, active: true, attempts: { $lt: 5 }, expiresAt: { $gt: now }, otpHash: challenge.otpHash }, { $set: { active: false, consumedAt: now } });
     if (!consumed.modifiedCount) throw new AuthFailure(401, "INVALID_OTP", "Invalid or expired verification code");
-    const token = TOKEN_PREFIX + randomBytes(32).toString("base64url");
+    const token = this.tokenPrefix() + randomBytes(32).toString("base64url");
     const expiresAt = new Date(now.getTime() + SESSION_SECONDS * 1000);
     const { ObjectId } = await import("mongodb");
-    await this.sessions().insertOne({ _id: new ObjectId(), userId: String(user._id), tokenHash: sha256(token), tokenFamilyId: randomUUID(), expiresAt, sessionExpiresAt: expiresAt, revokedAt: null, createdAt: now, replacedByTokenId: null });
+    const sessionId = new ObjectId();
+    await this.sessions().insertOne({ _id: sessionId, userId: String(user._id), tokenHash: sha256(token), tokenFamilyId: randomUUID(), expiresAt, sessionExpiresAt: expiresAt, revokedAt: null, createdAt: now, replacedByTokenId: null });
     await this.users().updateOne({ _id: user._id }, { $set: { lastLoginAt: now } });
-    return { user: safeUser(user), token, expiresInSeconds: SESSION_SECONDS };
+    return { user: safeUser(user, this.applicationType), token, sessionId: String(sessionId), expiresInSeconds: SESSION_SECONDS };
   }
 
   async validate(token: string | undefined): Promise<{ user: SafeUser; session: SessionDocument } | null> {
-    if (!token?.startsWith(TOKEN_PREFIX) || token.length > 200) return null;
+    if (!token?.startsWith(this.tokenPrefix()) || token.length > 200) return null;
     const now = this.now();
     const session = await this.sessions().findOne({ tokenHash: sha256(token), revokedAt: null, replacedByTokenId: null, expiresAt: { $gt: now }, sessionExpiresAt: { $gt: now } });
     if (!session) return null;
     const { ObjectId } = await import("mongodb");
     const ids = ObjectId.isValid(session.userId) ? [new ObjectId(session.userId), session.userId] : [session.userId];
     const user = await this.users().findOne({ _id: { $in: ids } });
-    return isEligible(user) ? { user: safeUser(user), session } : null;
+    return user && await this.isEligible(user) ? { user: safeUser(user, this.applicationType), session } : null;
+  }
+
+  async validateSessionId(sessionId: string): Promise<{ user: SafeUser; session: SessionDocument } | null> {
+    if (this.applicationType !== "employee") return null;
+    const { ObjectId } = await import("mongodb");
+    if (!/^[a-f0-9]{24}$/.test(sessionId)) return null;
+    const now = this.now();
+    const session = await this.sessions().findOne({ _id: new ObjectId(sessionId), revokedAt: null, replacedByTokenId: null, expiresAt: { $gt: now }, sessionExpiresAt: { $gt: now } });
+    if (!session) return null;
+    const ids = ObjectId.isValid(session.userId) ? [new ObjectId(session.userId), session.userId] : [session.userId];
+    const user = await this.users().findOne({ _id: { $in: ids } });
+    return user && await this.isEligible(user) ? { user: safeUser(user, "employee"), session } : null;
   }
 
   async refresh(token: string | undefined): Promise<SessionResult> {
     const current = await this.validate(token);
     if (!current) {
-      if (token?.startsWith(TOKEN_PREFIX) && token.length <= 200) {
+      if (token?.startsWith(this.tokenPrefix()) && token.length <= 200) {
         const old = await this.sessions().findOne({ tokenHash: sha256(token), replacedByTokenId: { $ne: null } });
         // A second browser tab can submit a stale token just after rotation.
         // Reject it, but revoke the family only for reuse beyond Java's 30s grace.
@@ -125,7 +150,7 @@ export class AdminAuthService {
       throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
     }
     const now = this.now();
-    const replacement = TOKEN_PREFIX + randomBytes(32).toString("base64url");
+    const replacement = this.tokenPrefix() + randomBytes(32).toString("base64url");
     const { ObjectId } = await import("mongodb");
     const replacementId = new ObjectId();
     const remaining = Math.floor((current.session.sessionExpiresAt.getTime() - now.getTime()) / 1000);
@@ -138,11 +163,11 @@ export class AdminAuthService {
         await this.sessions().insertOne({ _id: replacementId, userId: current.session.userId, tokenHash: sha256(replacement), tokenFamilyId: current.session.tokenFamilyId, expiresAt: current.session.sessionExpiresAt, sessionExpiresAt: current.session.sessionExpiresAt, revokedAt: null, createdAt: now, replacedByTokenId: null }, { session: transaction });
       });
     } finally { await transaction.endSession(); }
-    return { user: current.user, token: replacement, expiresInSeconds: remaining };
+    return { user: current.user, token: replacement, sessionId: String(replacementId), expiresInSeconds: remaining };
   }
 
   async logout(token: string | undefined): Promise<void> {
-    if (!token?.startsWith(TOKEN_PREFIX) || token.length > 200) return;
+    if (!token?.startsWith(this.tokenPrefix()) || token.length > 200) return;
     const session = await this.sessions().findOne({ tokenHash: sha256(token) });
     if (session) await this.sessions().updateMany({ tokenFamilyId: session.tokenFamilyId, userId: session.userId, revokedAt: null }, { $set: { revokedAt: this.now() } });
   }

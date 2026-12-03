@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { COOKIE_NAME } from "./service";
+import { issueEmployeeAccessToken } from "./employee-token";
 
 const auth = vi.hoisted(() => ({
-  requestOtp: vi.fn(), verifyOtp: vi.fn(), refresh: vi.fn(), logout: vi.fn(), validate: vi.fn(),
+  requestOtp: vi.fn(), verifyOtp: vi.fn(), refresh: vi.fn(), logout: vi.fn(), validate: vi.fn(), validateSessionId: vi.fn(),
 }));
 const limits = vi.hoisted(() => ({ ip: vi.fn(), email: vi.fn() }));
-vi.mock("./runtime", () => ({ authService: async () => auth }));
+vi.mock("./runtime", () => ({ authService: async () => auth, employeeAuthService: async () => auth }));
 vi.mock("./rate-limit", () => ({ limitAdminAuthIp: limits.ip, limitAdminAuthEmail: limits.email }));
 
 import { POST as requestOtp } from "@/app/api/auth/request-otp/route";
@@ -20,10 +21,37 @@ function req(path: string, data?: unknown, cookie?: string, origin = "http://loc
   return new NextRequest(`http://localhost:3000${path}`, { method: data === undefined ? "GET" : "POST", headers: { ...(data === undefined ? {} : { "content-type": "application/json", origin, "sec-fetch-site": "same-origin" }), ...(cookie ? { cookie: `${COOKIE_NAME}=${cookie}` } : {}) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
 }
 beforeEach(() => {
-  vi.resetAllMocks(); process.env.AUTH_ALLOWED_ORIGIN = "http://localhost:3000";
+  vi.resetAllMocks(); process.env.AUTH_ALLOWED_ORIGIN = "http://localhost:3000"; process.env.EXPO_ACCESS_TOKEN_SECRET = "employee-test-secret-at-least-32-characters";
   auth.verifyOtp.mockResolvedValue({ user, token: "hrms1.admin.secret", expiresInSeconds: 1000 });
   auth.refresh.mockResolvedValue({ user, token: "hrms1.admin.newsecret", expiresInSeconds: 900 });
   auth.validate.mockResolvedValue({ user });
+});
+describe("employee auth HTTP contract", () => {
+  const employee = { id: "507f1f77bcf86cd799439012", email: "employee@example.com", role: "EMPLOYEE", status: "ACTIVE", employeeId: "507f1f77bcf86cd799439013", applicationType: "employee" };
+  const sessionId = "507f1f77bcf86cd799439011";
+  it("returns native credentials without an admin cookie and validates the current session", async () => {
+    auth.verifyOtp.mockResolvedValueOnce({ user: employee, token: "hrms1.employee.refresh", sessionId, expiresInSeconds: 900 });
+    const verified = await verifyOtp(req("/api/auth/verify-otp", { email: employee.email, otp: "123456", applicationType: "employee" }));
+    expect(verified.status).toBe(200); expect(verified.headers.get("set-cookie")).toBeNull();
+    const credentials = (await verified.json()).data;
+    expect(credentials.refreshToken).toBe("hrms1.employee.refresh");
+    expect(credentials.accessToken).toMatch(/^pfe1\./);
+    auth.validateSessionId.mockResolvedValueOnce({ user: employee });
+    const current = await me(new NextRequest("http://localhost:3000/api/auth/me", { headers: { authorization: `Bearer ${credentials.accessToken}` } }));
+    expect(current.status).toBe(200); expect((await current.json()).data).toEqual(employee);
+    expect(auth.validateSessionId).toHaveBeenCalledWith(sessionId);
+  });
+  it("rotates employee refresh credentials and rejects mixed cookie and bearer identity", async () => {
+    auth.refresh.mockResolvedValueOnce({ user: employee, token: "hrms1.employee.rotated", sessionId, expiresInSeconds: 900 });
+    const renewed = await refresh(req("/api/auth/refresh", { applicationType: "employee", refreshToken: "hrms1.employee.refresh" }));
+    expect(renewed.status).toBe(200); expect(renewed.headers.get("set-cookie")).toBeNull();
+    expect((await renewed.json()).data.refreshToken).toBe("hrms1.employee.rotated");
+    const token = issueEmployeeAccessToken(sessionId).accessToken;
+    const mixed = new NextRequest("http://localhost:3000/api/auth/me", { headers: { authorization: `Bearer ${token}`, cookie: `${COOKIE_NAME}=admin` } });
+    expect((await me(mixed)).status).toBe(401);
+    expect((await logout(req("/api/auth/logout", { applicationType: "employee", refreshToken: "hrms1.employee.rotated" }))).status).toBe(200);
+    expect(auth.logout).toHaveBeenCalledWith("hrms1.employee.rotated");
+  });
 });
 describe("admin auth HTTP contract", () => {
   it("returns generic no-store responses for eligible and unknown email", async () => {
@@ -35,10 +63,10 @@ describe("admin auth HTTP contract", () => {
     expect(limits.ip).toHaveBeenCalledTimes(2);
     expect(limits.email).toHaveBeenCalledTimes(2);
   });
-  it("rejects employee application and invalid email before service lookup", async () => {
-    expect((await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "employee" }))).status).toBe(400);
+  it("routes employee OTP by scope and rejects invalid email before service lookup", async () => {
+    expect((await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "employee" }))).status).toBe(200);
     expect((await requestOtp(req("/api/auth/request-otp", { email: "bad", applicationType: "admin" }))).status).toBe(400);
-    expect(auth.requestOtp).not.toHaveBeenCalled();
+    expect(auth.requestOtp).toHaveBeenCalledOnce();
   });
   it("rejects cross-origin and missing-origin mutations", async () => {
     expect((await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "admin" }, undefined, "https://evil.example"))).status).toBe(403);

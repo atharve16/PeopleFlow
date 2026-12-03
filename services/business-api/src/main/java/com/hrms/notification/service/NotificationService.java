@@ -11,36 +11,29 @@ import com.hrms.notification.dto.*;
 import com.hrms.notification.model.*;
 import com.hrms.notification.repository.NotificationRepository;
 import org.bson.types.ObjectId;
-import org.slf4j.*;
 import org.springframework.data.domain.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.*;
 
 import java.util.*;
 
 @Service
 public class NotificationService {
-    private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
     private final NotificationRepository notifications;
     private final EmployeeRepository employees;
     private final CompanyTimeProvider time;
-    private final NotificationEmailService email;
 
     public NotificationService(NotificationRepository notifications, EmployeeRepository employees,
-                               CompanyTimeProvider time, NotificationEmailService email) {
+                               CompanyTimeProvider time) {
         this.notifications = notifications;
         this.employees = employees;
         this.time = time;
-        this.email = email;
     }
 
     public void holidayDeclared(CompanyHoliday holiday, String actorUserId) {
         List<Employee> recipients = activeRecipients(actorUserId);
         saveHolidayNotifications(recipients, holiday, "Company holiday announced",
                 "%s on %s has been declared a paid company holiday.".formatted(holiday.getName(), holiday.getDate()));
-        afterCommit(() -> recipients.forEach(employee ->
-                email.sendHolidayAnnouncement(employee.getEmail(), holiday.getName(), holiday.getDate())));
     }
 
     public void holidayUpdated(CompanyHoliday holiday, String actorUserId) {
@@ -99,8 +92,6 @@ public class NotificationService {
                         approved || request.getAdminRemarks() == null ? "." : ". Remarks: " + request.getAdminRemarks()),
                 approved ? NotificationType.LEAVE_APPROVED : NotificationType.LEAVE_REJECTED, request.getId());
         notifications.save(notification);
-        afterCommit(() -> email.sendLeaveDecision(employee.getEmail(), approved, request.getLeaveType().name(),
-                request.getStartDate(), request.getEndDate(), request.getAdminRemarks()));
     }
 
     private void saveHolidayNotifications(List<Employee> recipients, CompanyHoliday holiday, String title, String message) {
@@ -139,17 +130,4 @@ public class NotificationService {
                 HttpStatus.BAD_REQUEST, "Page must be non-negative and limit must be between 1 and 100");
     }
 
-    private static void afterCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isActualTransactionActive()
-                && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCommit() { runSafely(task); }
-            });
-        } else runSafely(task);
-    }
-
-    private static void runSafely(Runnable task) {
-        try { task.run(); }
-        catch (Exception exception) { log.error("Post-commit notification email failed: {}", exception.getClass().getSimpleName()); }
-    }
 }

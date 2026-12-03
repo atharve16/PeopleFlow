@@ -19,9 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
-        "app.auth.jwt.secret=jwt-test-secret-at-least-thirty-two-characters",
-        "app.auth.otp.hash-secret=otp-test-secret-at-least-thirty-two-characters",
-        "app.auth.mail.from=noreply@example.com",
+        "app.gateway.shared-secret=local-test-shared-secret-at-least-32-characters",
         "management.health.mongo.enabled=false"
 })
 class AuthMongoIntegrationTest {

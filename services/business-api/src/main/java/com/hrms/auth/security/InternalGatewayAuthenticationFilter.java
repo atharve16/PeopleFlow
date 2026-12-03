@@ -24,7 +24,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-/** Only installed in the dedicated admin business API security chain. */
+/** Authenticates the Next.js gateway on every business API route. */
 public final class InternalGatewayAuthenticationFilter extends OncePerRequestFilter {
     private static final String PREFIX = "x-hrms-internal-";
     private static final String SECRET = "X-HRMS-Internal-Secret";
@@ -65,8 +65,9 @@ public final class InternalGatewayAuthenticationFilter extends OncePerRequestFil
             errors.unauthorized(request, response);
             return;
         }
-        // Employee gateway routes are deliberately disabled in this phase.
-        if (!"admin".equals(application) || !request.getRequestURI().startsWith("/api/v1/admin/")) {
+        boolean adminRoute = request.getRequestURI().startsWith("/api/v1/admin/");
+        if (request.getRequestURI().startsWith("/api/v1/auth/")
+                || adminRoute != "admin".equals(application)) {
             errors.forbidden(request, response);
             return;
         }

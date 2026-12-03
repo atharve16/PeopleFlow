@@ -15,7 +15,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/holidays")
 @Tag(name = "Employee holidays")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('EMPLOYEE')")
 public class HolidayController {
     private final HolidayService service; private final ClockSource clock;

@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/notifications")
 @Tag(name = "Employee notifications")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('EMPLOYEE')")
 public class NotificationController {
     private final NotificationService service; private final ClockSource clock;

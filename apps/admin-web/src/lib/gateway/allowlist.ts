@@ -54,3 +54,23 @@ export function allowedAdminRoute(method: string, path: readonly string[]): bool
 }
 
 export const allowedAdminRouteCount = Object.values(routes).reduce((count, paths) => count + paths.length, 0);
+
+const employeeRoutes: Record<string, readonly string[]> = {
+  GET: [
+    "employees/me", "attendance/me", "attendance/me/status", "attendance/me/history",
+    "attendance/correction-requests/my",
+    "leaves/me", "leaves/me/balance", "leaves/me/period-balance",
+    "holidays", "holidays/upcoming", "payroll/me", "payroll/me/:id",
+    "notifications", "notifications/unread-count",
+  ],
+  POST: ["attendance/check-in", "attendance/check-out", "attendance/correction-requests", "attendance/correction-requests/:id/cancel", "leaves"],
+  PATCH: ["leaves/:id/cancel", "notifications/:id/read", "notifications/read-all"],
+};
+
+export function allowedEmployeeRoute(method: string, path: readonly string[]): boolean {
+  if (!employeeRoutes[method] || path.length === 0 || path.some((part) => !part || part === "." || part === ".." || /[/\\%\x00-\x1f]/.test(part))) return false;
+  return employeeRoutes[method].some((template) => {
+    const parts = template.split("/");
+    return parts.length === path.length && parts.every((part, index) => part === ":id" ? id.test(path[index]) : part === path[index]);
+  });
+}

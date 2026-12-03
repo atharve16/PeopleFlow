@@ -13,9 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.data.mongodb.auto-index-creation=false",
         "management.health.mongo.enabled=false",
-        "app.auth.jwt.secret=jwt-test-secret-at-least-thirty-two-characters",
-        "app.auth.otp.hash-secret=otp-test-secret-at-least-thirty-two-characters",
-        "app.auth.mail.from=noreply@example.com"
+        "app.gateway.shared-secret=local-test-shared-secret-at-least-32-characters"
 })
 @AutoConfigureMockMvc
 class HrmsApplicationTest {
@@ -25,11 +23,9 @@ class HrmsApplicationTest {
 
     @Test
     void startsApplicationAndExposesStandardHealthResponse() throws Exception {
-        mockMvc.perform(get("/api/v1/system/health"))
+        mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.status").value("UP"))
-                .andExpect(jsonPath("$.data.companyTimeZone").value("Asia/Kolkata"));
+                .andExpect(jsonPath("$.status").value("UP"));
     }
 
     @Test
@@ -39,10 +35,8 @@ class HrmsApplicationTest {
     }
 
     @Test
-    void exposesOpenApiDocumentInDevelopmentProfile() throws Exception {
+    void doesNotExposeInternalOpenApiDocument() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.info.title").value("HRMS REST API"))
-                .andExpect(jsonPath("$.paths['/api/v1/system/health']").exists());
+                .andExpect(status().isForbidden());
     }
 }

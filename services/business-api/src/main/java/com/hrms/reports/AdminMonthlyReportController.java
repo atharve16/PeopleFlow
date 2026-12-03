@@ -14,7 +14,7 @@ import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/v1/admin/reports")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminMonthlyReportController {
     private final MonthlyCsvReportService reports;

@@ -1,6 +1,6 @@
 # Java authentication removal and trusted gateway map
 
-**Status:** proposed source changes in the **new** Java service only. `server/` is a read-only legacy reference. Java 21/Spring Boot business logic and existing Mongo business collections remain. Source prefix below is `server/src/main/java/com/hrms/` unless stated otherwise.
+**Status:** historical removal map. In the new Java service, auth controller, OTP/JWT/session services, Java email clients, related configuration, and unused OTP/refresh model mappings and repositories have been removed. The gateway filter now covers `/api/v1/**`; `/api/v1/auth/**` is denied. `User`, `UserRepository`, `EmailNormalizer`, and `AuthPrincipal` remain for actor authorization. Staging and full employee gateway validation remain pending. `server/` is a read-only legacy reference. Source prefix below is `server/src/main/java/com/hrms/` unless stated otherwise.
 
 ## Current Java security use
 

@@ -37,3 +37,7 @@ The Next gateway validates the session and exact method/path application policy 
 3. Test wrong-app role, inactive/unlinked employee, unknown email enumeration, OTP resend/race/reuse/expiry/max attempts, SMTP failure, refresh rotation/reuse, logout/revocation, web CSRF, native secure storage restoration, spoofed identity headers and access to every protected API without the correct server secret. Retest role/status after account changes.
 
 Do not remove Java auth/roles until the new end-to-end boundary and actor propagation have passed these tests and the old auth endpoints have been cut over.
+
+## Implementation update (2026-12-03)
+
+The new Java service now enforces gateway headers on every `/api/v1/**` route and has no Java OTP/JWT/login/email implementation. The auth endpoints live only in Next; the Java auth routes are denied. Holiday and leave email side effects are removed while in-app notifications remain. The historical steps above describe the old migration sequence and legacy reference, not the present new-project code. Staging validation and the Render ingress restriction remain open. Next admin auth is implemented locally; employee auth is still pending.

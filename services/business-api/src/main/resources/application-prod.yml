@@ -20,12 +20,3 @@ springdoc:
     enabled: ${OPENAPI_ENABLED:false}
   swagger-ui:
     enabled: ${OPENAPI_ENABLED:false}
-
-app:
-  cors:
-    allowed-origins:
-      - ${FRONTEND_URL}
-  auth:
-    cookie:
-      secure: ${COOKIE_SECURE:true}
-      same-site: ${COOKIE_SAME_SITE:None}

@@ -3,6 +3,7 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { MongoClient, ObjectId, type Db } from "mongodb";
 import { randomUUID } from "node:crypto";
 import { AdminAuthService, AuthFailure, normalizeEmail } from "./service";
+import { employeeSessionIdFromAccessToken, issueEmployeeAccessToken } from "./employee-token";
 
 let repl: MongoMemoryReplSet;
 let client: MongoClient;
@@ -39,6 +40,8 @@ beforeAll(async () => {
   db = client.db(`peopleflow_auth_test_${randomUUID().replaceAll("-", "")}`);
   await db.collection("users").createIndex({ email: 1 }, { unique: true });
   await db.collection("users").createIndex({ normalizedEmail: 1 }, { unique: true });
+  await db.collection("users").createIndex({ employeeId: 1 }, { unique: true, sparse: true });
+  await db.collection("employees").createIndex({ userId: 1 }, { unique: true });
   await db.collection("otp_verifications").createIndex({ normalizedEmail: 1, createdAt: -1 });
   await db.collection("otp_verifications").createIndex({ normalizedEmail: 1 }, { unique: true, partialFilterExpression: { active: true } });
   await db.collection("otp_verifications").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -48,7 +51,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await client?.close(); await repl?.stop(); });
 beforeEach(async () => {
-  await Promise.all([db.collection("users").deleteMany({}), db.collection("otp_verifications").deleteMany({}), db.collection("refresh_tokens").deleteMany({})]);
+  await Promise.all([db.collection("users").deleteMany({}), db.collection("employees").deleteMany({}), db.collection("otp_verifications").deleteMany({}), db.collection("refresh_tokens").deleteMany({})]);
   now = new Date("2026-01-01T00:00:00.000Z"); sent = [];
   service = new AdminAuthService(db, client, secret, async (recipient, otp) => { sent.push({ email: recipient, otp }); }, () => now);
 });
@@ -160,5 +163,29 @@ describe("admin sessions", () => {
     expect(outcomes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     const winner = outcomes.find((result) => result.status === "fulfilled");
     if (winner?.status === "fulfilled") expect(await service.validate(winner.value.token)).not.toBeNull();
+  });
+});
+
+describe("employee sessions", () => {
+  it("requires reciprocal active employee identity and scopes access tokens", async () => {
+    const employeeId = new ObjectId();
+    const employeeService = new AdminAuthService(db, client, secret, async (recipient, otp) => { sent.push({ email: recipient, otp }); }, () => now, "employee");
+    await employeeService.verifyIndexes();
+    await db.collection("users").insertOne({ _id: adminId, email, normalizedEmail: email, role: "EMPLOYEE", status: "ACTIVE", employeeId });
+    await db.collection("employees").insertOne({ _id: employeeId, userId: String(adminId), email, employmentStatus: "ACTIVE" });
+    await service.requestOtp(email);
+    expect(sent).toHaveLength(0);
+    await employeeService.requestOtp(email);
+    const issued = await employeeService.verifyOtp(email, sent[0].otp);
+    expect(issued.user).toMatchObject({ role: "EMPLOYEE", applicationType: "employee", employeeId: String(employeeId) });
+    expect(issued.token).toMatch(/^hrms1\.employee\./);
+    expect(await service.validate(issued.token)).toBeNull();
+    process.env.EXPO_ACCESS_TOKEN_SECRET = "employee-test-secret-at-least-32-characters";
+    const access = issueEmployeeAccessToken(issued.sessionId);
+    expect(employeeSessionIdFromAccessToken(access.accessToken)).toBe(issued.sessionId);
+    expect(await employeeService.validateSessionId(issued.sessionId)).not.toBeNull();
+    await db.collection("employees").updateOne({ _id: employeeId }, { $set: { employmentStatus: "INACTIVE" } });
+    expect(await employeeService.validateSessionId(issued.sessionId)).toBeNull();
+    delete process.env.EXPO_ACCESS_TOKEN_SECRET;
   });
 });

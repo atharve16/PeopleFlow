@@ -62,10 +62,10 @@ export async function limitAdminAuthIp(request: NextRequest, checker: Check = ch
   await enforce(RATE_LIMIT_IDS.ip, headers, developmentHost, checker);
 }
 
-export async function limitAdminAuthEmail(request: NextRequest, email: string, operation: Operation, checker: Check = checkRateLimit): Promise<void> {
+export async function limitAdminAuthEmail(request: NextRequest, email: string, operation: Operation, checker: Check = checkRateLimit, applicationType: "admin" | "employee" = "admin"): Promise<void> {
   const { headers, developmentHost } = firewallHeaders(request);
   const secret = process.env.OTP_HASH_SECRET;
   if (!secret || secret.length < 32) throw new AuthFailure(503, "AUTH_UNAVAILABLE", "Authentication is temporarily unavailable");
-  const key = `admin-email:${createHmac("sha256", secret).update(`rate-limit:admin:${email}`).digest("hex")}`;
+  const key = `${applicationType}-email:${createHmac("sha256", secret).update(`rate-limit:${applicationType}:${email}`).digest("hex")}`;
   await enforce(operation === "request" ? RATE_LIMIT_IDS.requestEmail : RATE_LIMIT_IDS.verifyEmail, headers, developmentHost, checker, key);
 }

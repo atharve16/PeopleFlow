@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "Employees", description = "Employee administration and self-profile")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 public class EmployeeController {
     private final EmployeeService employeeService;
     private final ClockSource clockSource;

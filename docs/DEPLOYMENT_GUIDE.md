@@ -1,6 +1,6 @@
 # PeopleFlow deployment guide (readiness audit)
 
-This guide describes configuration for the **new** monorepo only. It does not authorize a deployment or database change. The legacy repositories and production systems were not accessed. The current admin application contains authentication, the shell, and a dashboard placeholder; it is not yet a complete HRMS website. Java login/JWT/OTP and Brevo/email remain in the copied business service.
+This guide describes configuration for the **new** monorepo only. It does not authorize a deployment or database change. The legacy repositories and production systems were not accessed. Next owns admin and employee OTP email and sessions; Java has no login, JWT, OTP, or email delivery path. Both application migrations remain incomplete and unverified against deployed staging services.
 
 ## Deployment shape and readiness
 
@@ -8,14 +8,14 @@ This guide describes configuration for the **new** monorepo only. It does not au
 | --- | --- | --- | --- |
 | Admin website and authenticated gateway | Vercel | `apps/admin-web` | Local lint/typecheck/build pass; external services unverified. |
 | Java business API | Render Docker web service | `services/business-api` | Local Maven tests/package pass; Docker image and Render runtime unverified. |
-| Employee Android app | Expo/EAS | `apps/employee-mobile` | Reserved; no app or employee gateway deployment yet. |
+| Employee Android app | Expo/EAS | `apps/employee-mobile` | Screens, secure token client, typecheck, and Android bundle export completed locally; device and staging workflows unverified. |
 
 The Vercel gateway uses the **public HTTPS origin** of the Render web service as `INTERNAL_JAVA_API_URL`. The name “internal” means this URL is known only to the Next server; it is **not** a Render private-network URL. Vercel cannot reach a Render private service through Render's private network. A shared secret authenticates gateway requests but is reusable and not replay-resistant. Restrict Render ingress separately before production use. [Render web services](https://render.com/docs/web-services), [Render inbound IP rules](https://render.com/docs/inbound-ip-rules).
 
 ## Vercel dashboard settings
 
 1. Import this monorepo as a Vercel project. Set **Root Directory** to `apps/admin-web`, **Framework Preset** to Next.js, and use the repository's root `package-lock.json`/npm workspaces. Leave the output directory at the framework default. The local equivalent, `npm run build:admin` from the repository root, is part of this audit. Vercel detects the package manager from the root lockfile for monorepos. [Vercel monorepos](https://vercel.com/docs/monorepos).
-2. Do not set a blanket rewrite to Render. The Next Route Handler at `/api/v1/[...path]` validates the admin session and forwards only 72 reviewed admin method/path combinations. Browser code has no Java base URL.
+2. Do not set a blanket rewrite to Render. The Next Route Handler at `/api/v1/[...path]` validates admin cookies or employee access tokens, enforces separate method/path allowlists, and derives the Java actor from the active Mongo session. Browser and Expo code have no Java base URL.
 3. `apps/admin-web` currently imports no source from `packages/contracts` or other paths outside its root. **Include Source Files Outside Root Directory** is not needed for today's source graph. Revisit it when the shared contracts package is actually imported; Vercel provides that option in Root Directory settings. [Vercel monorepos FAQ](https://vercel.com/docs/monorepos/monorepo-faq).
 4. Set the environment variables below separately for staging/preview and production. `AUTH_ALLOWED_ORIGIN` must equal the exact browser origin for that environment. Avoid sharing a cookie/session database between preview and production. Enable Vercel system environment variables so `VERCEL=1` reaches the auth rate-limit code. Publish the three Firewall SDK rules in `IMPLEMENTATION_STATUS.md` for each exposed environment before enabling OTP. `AUTH_FIREWALL_HOST_FOR_DEVELOPMENT` is for local development only.
 
@@ -29,15 +29,22 @@ The Vercel gateway uses the **public HTTPS origin** of the Render web service as
 | `AUTH_ALLOWED_ORIGIN` | Exact admin website origin used for mutation CSRF checks and Firewall Host pinning. |
 | `INTERNAL_JAVA_API_URL` | Render **HTTPS origin only**, with no `/api/v1` path, query, credentials, or fragment. |
 | `INTERNAL_API_SHARED_SECRET` | Same at-least-32-character random secret configured on Render; server only. |
+| `EXPO_ACCESS_TOKEN_SECRET` | Separate random secret of at least 32 characters; signs short-lived employee access tokens on Next only. |
 
-No `NEXT_PUBLIC_*` variable is used for secrets or the Java URL. Do not add one. `VERCEL` is supplied by Vercel, not a secret to copy into a browser bundle. The Next gateway rejects client `Authorization` and `X-HRMS-Internal-*` headers, derives the user ID from a validated session/current `users` record, and constructs new upstream headers. It preserves query strings, status/envelopes, JSON, CSV, and XLSX. Production upstream URLs must use HTTPS.
+No `NEXT_PUBLIC_*` variable is used for secrets or the Java URL. Do not add one. `VERCEL` is supplied by Vercel. Admin gateway requests reject client `Authorization`; employee gateway requests require a bearer access token. Both reject client `X-HRMS-Internal-*` headers, derive the user ID from a validated session/current `users` record, and construct new upstream headers. Employee requests also recheck the reciprocal active employee link. The gateway preserves query strings, status/envelopes, JSON, CSV, and XLSX. Production upstream URLs must use HTTPS.
+
+## Employee Expo configuration
+
+Set `EXPO_PUBLIC_API_BASE_URL` to the HTTPS origin of the matching staging Vercel deployment. This is a public URL and must contain no Java URL, database connection string, or internal secret. Next `/api/auth/*` handles employee OTP and rotating refresh credentials; Next `/api/v1/*` handles only the reviewed employee business routes. The refresh credential is stored with Expo SecureStore, and the short-lived access credential stays in memory. Configure `EXPO_ACCESS_TOKEN_SECRET` on the **Next server**, never in Expo.
+
+The Android JavaScript bundle exports locally, but no emulator/device flow, APK build, or staging app authentication has passed. Build an APK only after staging account/index setup, Render ingress rules, Vercel/Render deployment, GPS/geofence device testing, and complete employee workflow checks.
 
 ## Render dashboard settings
 
 1. Create a **Docker web service** from this monorepo. Set **Root Directory** to `services/business-api`, **Dockerfile Path** to `Dockerfile`, and **Docker build context** to `.` relative to that root. Do not use the repository root as context: this Dockerfile expects `COPY pom.xml` and `COPY src` from the Java service directory. Render documents that Docker services cannot access files outside their root. [Render monorepos](https://render.com/docs/monorepo-support), [Docker on Render](https://render.com/docs/docker).
 2. Do not override the Docker build or start command. The multi-stage image compiles with Maven/Java 21, copies the Spring Boot JAR to a Java 21 runtime image, and runs as a non-root user. Its default `PORT`/`EXPOSE` is 10000; the entrypoint passes Render's runtime `PORT` to Spring, and the production profile explicitly binds `0.0.0.0`. Render's default expected port is 10000. [Render port binding](https://render.com/docs/web-services).
-3. Set **Health Check Path** to **`/actuator/health`**. Spring Security explicitly permits it, and Spring Actuator includes dependency health such as MongoDB unless disabled. The actual `GET /api/v1/system/health` endpoint also exists and is public, but reports only HTTP/service availability and company time zone; it does not prove MongoDB readiness. Render expects a 2xx/3xx HTTP health response. [Render health checks](https://render.com/docs/health-checks).
-4. Set the production profile and required variables below. The production profile disables automatic MongoDB index creation, requires an explicit database name, and disables OpenAPI UI by default. The Java gateway filter fails startup when its secret is absent/too short. Existing Java auth/email configuration is still validated at startup, so its variables remain required until a separately approved removal phase.
+3. Set **Health Check Path** to **`/actuator/health`**. Spring Security explicitly permits it, and Spring Actuator includes dependency health such as MongoDB unless disabled. `/api/v1/system/health` requires gateway headers and is not a public health check. Render expects a 2xx/3xx HTTP health response. [Render health checks](https://render.com/docs/health-checks).
+4. Set the production profile and required variables below. The production profile disables automatic MongoDB index creation, requires an explicit database name, and disables OpenAPI UI by default. The Java gateway filter fails startup when its secret is absent/too short.
 
 The Next gateway has a 30-second upstream timeout. If a Render plan idles the Java service, validate its cold-start time in staging or choose an always-running service before relying on this path. Render documents free-service spin-up behavior as a possible 503 cause. [Render deploy troubleshooting](https://render.com/docs/troubleshooting-deploys).
 
@@ -47,17 +54,13 @@ The Next gateway has a 30-second upstream timeout. If a Render plan idles the Ja
 | `MONGODB_URI` | Explicit MongoDB connection URI for the matching environment. |
 | `MONGODB_DATABASE` | Explicit database name; must match Vercel for the same environment. |
 | `INTERNAL_API_SHARED_SECRET` | Same random secret as Vercel. |
-| `JWT_SECRET` | Existing Java JWT signing key, at least 32 characters, required while legacy auth remains. |
-| `OTP_HASH_SECRET` | Existing Java OTP hashing key, at least 32 characters, required while legacy auth remains. This is not automatically the same as Next's OTP secret. |
-| `MAIL_FROM`, `BREVO_API_KEY` | Existing Java mail sender and Brevo key, required by retained validated components. |
-| `FRONTEND_URL` | Legacy Java CORS allowed origin in the production profile; set to the intended old-client origin while legacy auth remains. |
 | `PORT` | Provided by Render; Docker defaults to 10000 if absent. Do not replace with `SERVER_PORT` for this image. |
 
-Optional existing settings include `MAIL_FROM_NAME`, `JWT_ISSUER`, JWT/OTP TTLs, `BREVO_API_URL`, `OPENAPI_ENABLED` (default false), business time zone/geofence/attendance settings, Java cookie settings, and `JAVA_OPTS`. **Leave `INITIAL_ADMIN_EMAIL` unset** unless an account bootstrap is explicitly approved: the retained Java runner can create an admin when configured. Use staging-only email recipients/credentials for staging tests because the retained Java holiday/leave email code can still send mail. Do not reuse production secrets in staging.
+Optional settings include `OPENAPI_ENABLED` (default false), business time zone/geofence/attendance settings, and `JAVA_OPTS`. Configure login SMTP only on the Next server. Do not reuse production secrets in staging.
 
 ### Java startup and logs
 
-- Missing `SPRING_PROFILES_ACTIVE=prod` silently selects `dev`; missing production `MONGODB_URI`/`MONGODB_DATABASE` prevents production configuration from resolving; missing/short gateway, JWT or OTP secrets, missing `MAIL_FROM`, or missing `BREVO_API_KEY` prevents startup through property validation/filter construction. A valid-looking Mongo URI does not prove connectivity; `/actuator/health` must be checked after boot.
+- Missing `SPRING_PROFILES_ACTIVE=prod` silently selects `dev`; missing production `MONGODB_URI`/`MONGODB_DATABASE` prevents production configuration from resolving; a missing or short gateway secret prevents startup. A valid-looking Mongo URI does not prove connectivity; `/actuator/health` must be checked after boot.
 - The normal request log records method, URI path, status, duration, and a restricted-format request ID, **not** headers, query string, OTP, or the internal secret. Production logging suppresses the Mongo driver's client-settings INFO line. The generic HTTP handler, attendance/leave schedulers, and unexpected attendance check-in errors now log exception class rather than full exception text/stack. Attendance logs still contain employee IDs and user-facing rejection reasons; restrict Render log access and retention. Production log redaction has not been verified against a running Render instance.
 
 ## MongoDB safety and network access
@@ -96,15 +99,16 @@ The Java production profile sets `auto-index-creation: false`. Its models additi
 
 For Atlas network access, Render documents regional outbound CIDR ranges and shows where to obtain them in its dashboard. Vercel's ordinary serverless outbound IPs are dynamic; static egress or another approved connectivity design is needed for narrow Atlas allowlisting. Do not assume a Vercel-to-Render private network exists. [Render outbound IPs](https://render.com/docs/outbound-ip-addresses), [Render Atlas connection](https://render.com/docs/connect-to-mongodb-atlas), [Vercel Static IPs](https://vercel.com/docs/networking/static-ips), [MongoDB Atlas/Vercel integration](https://www.mongodb.com/docs/atlas/reference/partner-integrations/vercel/).
 
-**Production ingress decision required:** Render web services are public by default. Render's inbound IP rules for web services require a Scale or Enterprise workspace; Vercel Static IPs require a Pro or Enterprise project. If both are available, allow only Vercel's configured static egress IPs into the Render service, plus any approved operations path. If unavailable, select and validate an equivalent authenticated front door before exposing the business API. The shared secret protects admin routes but does not make retained Java login/employee JWT routes private and is not replay-resistant. A Render private service alone cannot be called from Vercel across providers. [Render inbound IP rules](https://render.com/docs/inbound-ip-rules), [Vercel Static IPs](https://vercel.com/docs/networking/static-ips).
+**Selected ingress design:** Use Vercel Static IPs for the Next gateway and Render inbound IP rules allowing only those configured egress IPs, plus any explicitly approved operations path. The user confirmed these plan capabilities on 2026-12-03. Configure and verify the actual IP addresses and rules in staging before exposing the business API. Render web services are public by default, and a Render private service alone cannot be called from Vercel across providers. The Java gateway filter rejects direct business requests without the secret, but a shared secret does not provide network isolation or replay resistance. [Render inbound IP rules](https://render.com/docs/inbound-ip-rules), [Vercel Static IPs](https://vercel.com/docs/networking/static-ips).
 
 ## Order and smoke tests
 
-1. Obtain approval for a separate staging database, ingress/connectivity design, and staging credentials. Verify preexisting indexes and representative account links read-only. Configure Render staging with `prod` profile, staging variables, and the chosen ingress control. Validate Docker build/start and `/actuator/health` there.
+1. Both local `.env` files now set `MONGODB_DATABASE=stage`, and Java's local `.env` selects `prod`. A read-only connection found no identity or notification collections in `stage`; no indexes or fixtures were created. Prepare the required staging indexes and staging-only accounts under a separately approved database setup, then verify them read-only. Configure Render staging with the selected Static IP/inbound IP rule ingress control. Validate Docker build/start and `/actuator/health` there.
+   The configured Vercel URL currently serves `/login` (200) and rejects unauthenticated `/api/auth/me` and admin business requests (401). The configured Render health URL timed out on two read-only attempts, so it is not a verified staging backend. These checks do not show which code version or Mongo database the deployed services use.
 2. Configure Vercel preview/staging with its own variables, exact `AUTH_ALLOWED_ORIGIN`, matching database name/shared secret, and published Firewall rules. Build and deploy staging only after the security boundary is ready.
 3. From a staging browser: confirm `/admin/dashboard` redirects anonymous visitors to `/login`; request/verify an OTP for a designated staging admin; confirm Secure/HttpOnly/SameSite=Lax cookie; confirm `/api/auth/me`, dashboard, refresh rotation, and logout. Check wrong-role/inactive accounts and CSRF rejection. Exercise an allowlisted gateway route with a staging admin; verify Java actor/audit ID, query preservation, JSON errors, and CSV/XLSX downloads when corresponding UI/API fixtures are available. A direct Java admin request without valid gateway headers must be rejected. Confirm non-admin and unknown gateway routes are denied.
 4. Review Render and Vercel logs for secret/OTP leakage, network failures, rate-limit behavior, and startup errors. Verify `/actuator/health` reports DOWN if staging MongoDB is unavailable. Confirm staging data and email destinations never point to production.
-5. Only after staging and old-client cutover checks pass, separately approve production configuration/deployment. Do **not** remove Java auth/email in this deployment step. The employee Expo/EAS app and employee gateway are future work.
+5. Complete the admin and employee applications and validate staging before requesting a separate production deployment decision.
 
 ## Troubleshooting
 

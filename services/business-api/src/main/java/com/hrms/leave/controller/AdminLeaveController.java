@@ -17,7 +17,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/v1/admin/leaves")
 @Tag(name = "Admin leave")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminLeaveController {
     private final LeaveService service;

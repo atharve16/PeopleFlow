@@ -35,3 +35,7 @@ Only `POST /api/auth/request-otp` sends email, using Nodemailer and server-only 
 4. Preserve holiday/leave API contracts and business calculations. Confirm removal of email callbacks does not alter transaction outcomes or create failures.
 
 No legacy repository was changed. The only pending decision here is acceptance of discontinued holiday/leave emails; the technical removal is otherwise scoped and reviewable.
+
+## Implementation update (2026-12-03)
+
+The new Java service now has no email client or sender. It keeps persisted in-app holiday and leave notifications and their existing read APIs. Next Nodemailer SMTP sends login OTP for the implemented admin authentication flow. Employee authentication and staging delivery remain pending. Historical references above describe the legacy source and intended removal, not a current Java deployment requirement.

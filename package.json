@@ -11,7 +11,9 @@
     "dev:admin": "npm run dev --workspace @hrms/admin-web",
     "build:admin": "npm run build --workspace @hrms/admin-web",
     "typecheck:admin": "npm run typecheck --workspace @hrms/admin-web",
-    "lint:admin": "npm run lint --workspace @hrms/admin-web"
+    "lint:admin": "npm run lint --workspace @hrms/admin-web",
+    "typecheck:mobile": "npm run typecheck --workspace @hrms/employee-mobile",
+    "export:mobile": "npm run export --workspace @hrms/employee-mobile"
   },
   "engines": {
     "node": ">=20.9.0"

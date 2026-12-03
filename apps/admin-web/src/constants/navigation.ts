@@ -1,16 +1,14 @@
 import {
-  BadgeDollarSign,
   BriefcaseBusiness,
   Building2,
   CalendarClock,
   CalendarDays,
   ClipboardList,
   Clock3,
+  FileDown,
   LayoutDashboard,
   MapPin,
   PartyPopper,
-  Settings,
-  Timer,
   Users,
   WalletCards,
 } from "lucide-react";
@@ -35,9 +33,7 @@ export const adminNavigation: NavigationSection[] = [
         icon: Clock3,
         children: [
           { label: "Attendance", href: "/admin/attendance", icon: ClipboardList },
-          { label: "Monthly reports", href: "/admin/attendance/reports/monthly", icon: CalendarDays },
-          { label: "Working hours", href: "/admin/attendance/reports/working-hours", icon: CalendarClock },
-          { label: "Overtime & late", href: "/admin/attendance/reports/overtime-late", icon: Timer },
+          { label: "Correction requests", href: "/admin/attendance/correction-requests", icon: ClipboardList },
         ],
       },
       { label: "Shifts", href: "/admin/shifts", icon: CalendarClock },
@@ -53,13 +49,10 @@ export const adminNavigation: NavigationSection[] = [
     label: "Time & pay",
     items: [
       { label: "Leaves", href: "/admin/leaves", icon: CalendarDays },
+      { label: "Leave allocation", href: "/admin/leave-allocation", icon: CalendarDays },
       { label: "Holidays", href: "/admin/holidays", icon: PartyPopper },
       { label: "Payroll", href: "/admin/payroll", icon: WalletCards },
-      { label: "Bonuses", href: "/admin/bonuses", icon: BadgeDollarSign },
+      { label: "Reports", href: "/admin/reports", icon: FileDown },
     ],
-  },
-  {
-    label: "System",
-    items: [{ label: "Settings", href: "/admin/settings", icon: Settings }],
   },
 ];

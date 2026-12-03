@@ -1,6 +1,6 @@
 # HRMS Phase 0.5 — final integration architecture
 
-**Status:** final agreed design for approval; no implementation or database migration. Read with `AUTH_IDENTITY_CONTRACT.md`, `JAVA_AUTH_REMOVAL_MAP.md`, and `EMAIL_REMOVAL_IMPACT.md`. These documents supersede earlier Phase 0/0.5 proposals for signed gateway assertions, nonce storage, and migration of Java's business notification emails. Verified source evidence is the local, read-only `client/` checkout of `atharve16/HRMS` (`e667dd8`, with existing working-tree edits) and `server/` checkout of `atharve16/HRMS-Server` (`8cc3e8d`). No live database or deployment secrets were accessed.
+**Status:** agreed architecture and historical migration sequence. Implementation in `new-hrms` has started; see `IMPLEMENTATION_STATUS.md` for current code and verification. No database migration or production deployment was performed. The sibling legacy checkouts remain read-only.
 
 ## System boundaries
 
@@ -65,4 +65,4 @@ Production prerequisites: Mongo reachability from Next, Mongo atomic operations/
 4. Port admin and employee UIs without redesign; preserve business service methods, DTOs and native location behavior. Test real web and Expo flows.
 5. Remove Java OTP/login/JWT/session/Brevo code. Remove holiday and leave **email side effects only** as already directed and detailed in `EMAIL_REMOVAL_IMPACT.md`; keep in-app notifications. Replace initial-admin bootstrap operationally without inventing new accounts. Cut over and retire old token paths with a rollback plan.
 
-**Stop before implementation.** Approval is required for Phase 1. Any database change requires separate approval. The already agreed loss of holiday/leave notification emails must be reflected in release notes and regression checks before cutover.
+The implementation was subsequently authorized. Any database change still requires separate approval. The agreed loss of holiday/leave notification emails is reflected in regression checks; in-app notifications remain.

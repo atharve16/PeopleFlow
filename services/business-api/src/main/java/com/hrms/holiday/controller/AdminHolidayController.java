@@ -15,7 +15,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/v1/admin/holidays")
 @Tag(name = "Admin holidays")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "gatewaySecret")
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminHolidayController {
     private final HolidayService service; private final ClockSource clock;
