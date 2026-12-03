@@ -7,6 +7,7 @@ export const COOLDOWN_SECONDS = 60;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const HASH_VERSION = "pf1:";
 const TOKEN_PREFIX = "hrms1.admin.";
+const REFRESH_REPLAY_GRACE_MS = 30_000;
 
 type UserDocument = { _id: ObjectId | string; email: string; normalizedEmail: string; role: string; status: string; employeeId?: ObjectId | string | null };
 type OtpDocument = { _id: ObjectId; normalizedEmail: string; otpHash: string; expiresAt: Date; attempts: number; active: boolean; consumedAt: Date | null; createdAt: Date; resendAllowedAt: Date };
@@ -41,8 +42,10 @@ export class AdminAuthService {
   // Fail closed when a deployment lacks the legacy indexes. Never create indexes in application startup.
   async verifyIndexes(): Promise<void> {
     const [userIndexes, otpIndexes, sessionIndexes] = await Promise.all([this.users().listIndexes().toArray(), this.otps().listIndexes().toArray(), this.sessions().listIndexes().toArray()]);
-    const has = (indexes: { key: Record<string, number>; unique?: boolean; partialFilterExpression?: Record<string, unknown> }[], key: string, partial = false) => indexes.some((index) => index.unique && index.key[key] === 1 && (!partial || index.partialFilterExpression?.active === true));
-    if (!has(userIndexes, "normalizedEmail") || !has(otpIndexes, "normalizedEmail", true) || !has(sessionIndexes, "tokenHash")) throw new Error("Required legacy authentication indexes are unavailable");
+    const hasUnique = (indexes: { key: Record<string, number>; unique?: boolean; partialFilterExpression?: Record<string, unknown> }[], key: string, partial = false) => indexes.some((index) => index.unique && index.key[key] === 1 && (!partial || index.partialFilterExpression?.active === true));
+    const hasTtl = (indexes: { key: Record<string, number>; expireAfterSeconds?: number }[]) => indexes.some((index) => index.key.expiresAt === 1 && index.expireAfterSeconds === 0);
+    const hasCompound = (indexes: { key: Record<string, number> }[], first: string, second: string, direction: number) => indexes.some((index) => index.key[first] === 1 && index.key[second] === direction);
+    if (!hasUnique(userIndexes, "normalizedEmail") || !hasUnique(userIndexes, "email") || !hasUnique(otpIndexes, "normalizedEmail", true) || !hasTtl(otpIndexes) || !hasCompound(otpIndexes, "normalizedEmail", "createdAt", -1) || !hasUnique(sessionIndexes, "tokenHash") || !hasTtl(sessionIndexes) || !hasCompound(sessionIndexes, "tokenFamilyId", "revokedAt", 1)) throw new Error("Required legacy authentication indexes are unavailable");
   }
 
   async requestOtp(email: string): Promise<void> {
@@ -60,13 +63,19 @@ export class AdminAuthService {
     const challenge: OtpDocument = { _id: id, normalizedEmail: email, otpHash: this.otpHash(id, email, otp), expiresAt: new Date(now.getTime() + OTP_SECONDS * 1000), attempts: 0, active: false, consumedAt: now, createdAt: now, resendAllowedAt: new Date(now.getTime() + COOLDOWN_SECONDS * 1000) };
     await this.otps().insertOne(challenge);
     try { await this.sendOtp(user.email, otp); }
-    catch { await this.otps().updateOne({ _id: id }, { $set: { active: false, consumedAt: this.now(), expiresAt: this.now() } }); return; }
+    catch { await this.otps().updateOne({ _id: id }, { $set: { active: false, consumedAt: this.now(), expiresAt: this.now(), resendAllowedAt: this.now() } }); return; }
     // If Java created an active challenge during SMTP delivery, leave this challenge inactive.
     const current = await this.otps().findOne({ normalizedEmail: email, active: true });
-    if (current && !current.otpHash.startsWith(HASH_VERSION)) return;
+    if (current && !current.otpHash.startsWith(HASH_VERSION)) {
+      await this.otps().updateOne({ _id: id }, { $set: { expiresAt: this.now(), resendAllowedAt: this.now() } });
+      return;
+    }
     if (current) await this.otps().updateOne({ _id: current._id, active: true, otpHash: { $regex: "^pf1:" } }, { $set: { active: false, consumedAt: this.now() } });
     try { await this.otps().updateOne({ _id: id, active: false, expiresAt: { $gt: this.now() } }, { $set: { active: true, consumedAt: null } }); }
-    catch { /* The unique active OTP index protects a concurrent Java or Next challenge. */ }
+    catch {
+      // The unique active index protects concurrent Java and Next issuance.
+      await this.otps().updateOne({ _id: id, active: false }, { $set: { expiresAt: this.now(), resendAllowedAt: this.now() } });
+    }
   }
 
   async verifyOtp(email: string, otp: string): Promise<SessionResult> {
@@ -79,7 +88,7 @@ export class AdminAuthService {
     const expected = Buffer.from(challenge.otpHash);
     const actual = Buffer.from(this.otpHash(challenge._id, email, otp));
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      const updated = await this.otps().findOneAndUpdate({ _id: challenge._id, active: true, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } });
+      const updated = await this.otps().findOneAndUpdate({ _id: challenge._id, active: true, expiresAt: { $gt: now }, attempts: { $lt: 5 }, otpHash: challenge.otpHash }, { $inc: { attempts: 1 } }, { returnDocument: "after" });
       if (updated && updated.attempts >= 5) await this.otps().updateOne({ _id: challenge._id, attempts: { $gte: 5 } }, { $set: { active: false, consumedAt: now } });
       throw new AuthFailure(updated && updated.attempts >= 5 ? 429 : 401, updated && updated.attempts >= 5 ? "OTP_EXHAUSTED" : "INVALID_OTP", "Invalid or expired verification code");
     }
@@ -109,7 +118,9 @@ export class AdminAuthService {
     if (!current) {
       if (token?.startsWith(TOKEN_PREFIX) && token.length <= 200) {
         const old = await this.sessions().findOne({ tokenHash: sha256(token), replacedByTokenId: { $ne: null } });
-        if (old) await this.sessions().updateMany({ tokenFamilyId: old.tokenFamilyId, userId: old.userId, revokedAt: null }, { $set: { revokedAt: this.now() } });
+        // A second browser tab can submit a stale token just after rotation.
+        // Reject it, but revoke the family only for reuse beyond Java's 30s grace.
+        if (old?.revokedAt && this.now().getTime() - old.revokedAt.getTime() > REFRESH_REPLAY_GRACE_MS) await this.sessions().updateMany({ tokenFamilyId: old.tokenFamilyId, userId: old.userId, revokedAt: null }, { $set: { revokedAt: this.now() } });
       }
       throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
     }

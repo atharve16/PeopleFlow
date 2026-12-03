@@ -6,7 +6,7 @@ export function response<T>(request: NextRequest, status: number, message: strin
 }
 export function failure(request: NextRequest, error: unknown): NextResponse {
   const known = error instanceof AuthFailure ? error : new AuthFailure(503, "AUTH_UNAVAILABLE", "Authentication is temporarily unavailable");
-  if (!(error instanceof AuthFailure)) console.error("Admin authentication service unavailable", error instanceof Error ? error.message : "unknown error");
+  if (!(error instanceof AuthFailure)) console.error("Admin authentication service unavailable", error instanceof Error ? error.name : "unknown error");
   return response(request, known.status, known.message, { code: known.code, path: request.nextUrl.pathname, details: null });
 }
 export async function body(request: NextRequest): Promise<Record<string, unknown>> {

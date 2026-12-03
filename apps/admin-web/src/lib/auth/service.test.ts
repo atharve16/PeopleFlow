@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { MongoClient, ObjectId, type Db } from "mongodb";
+import { randomUUID } from "node:crypto";
 import { AdminAuthService, AuthFailure, normalizeEmail } from "./service";
 
 let repl: MongoMemoryReplSet;
@@ -14,13 +15,36 @@ const email = "admin@example.com";
 const secret = "a-long-test-only-secret-with-32-characters";
 
 beforeAll(async () => {
-  repl = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-  client = new MongoClient(repl.getUri());
+  const localUri = process.env.PEOPLEFLOW_TEST_MONGO_URI;
+  if (localUri) {
+    const url = new URL(localUri);
+    if (url.protocol !== "mongodb:" || url.hostname !== "127.0.0.1" || url.port !== "27119" || url.username || url.password) throw new Error("PEOPLEFLOW_TEST_MONGO_URI must point to the dedicated loopback test server on port 27119");
+    client = new MongoClient(localUri);
+  } else {
+    if (!process.env.MONGOMS_SYSTEM_BINARY) throw new Error("Set PEOPLEFLOW_TEST_MONGO_URI to a dedicated loopback replica set on port 27119, or set MONGOMS_SYSTEM_BINARY to an installed local mongod; automatic binary downloads are disabled");
+    repl = await MongoMemoryReplSet.create({ binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }, replSet: { count: 1, storageEngine: "wiredTiger" } });
+    client = new MongoClient(repl.getUri());
+  }
   await client.connect();
-  db = client.db("admin_auth_test");
+  if (localUri) {
+    const admin = client.db("admin");
+    const hello = await admin.command({ hello: 1 });
+    if (!hello.setName) await admin.command({ replSetInitiate: { _id: "peopleflow-test", members: [{ _id: 0, host: "127.0.0.1:27119" }] } });
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if ((await admin.command({ hello: 1 })).isWritablePrimary) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    if (!(await admin.command({ hello: 1 })).isWritablePrimary) throw new Error("Local MongoDB test replica set did not elect a primary");
+  }
+  db = client.db(`peopleflow_auth_test_${randomUUID().replaceAll("-", "")}`);
+  await db.collection("users").createIndex({ email: 1 }, { unique: true });
   await db.collection("users").createIndex({ normalizedEmail: 1 }, { unique: true });
+  await db.collection("otp_verifications").createIndex({ normalizedEmail: 1, createdAt: -1 });
   await db.collection("otp_verifications").createIndex({ normalizedEmail: 1 }, { unique: true, partialFilterExpression: { active: true } });
+  await db.collection("otp_verifications").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await db.collection("refresh_tokens").createIndex({ tokenHash: 1 }, { unique: true });
+  await db.collection("refresh_tokens").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await db.collection("refresh_tokens").createIndex({ tokenFamilyId: 1, revokedAt: 1 });
 });
 afterAll(async () => { await client?.close(); await repl?.stop(); });
 beforeEach(async () => {
@@ -66,11 +90,13 @@ describe("admin OTP", () => {
     await user(); service = new AdminAuthService(db, client, secret, async () => { throw new Error("SMTP down"); }, () => now);
     await service.requestOtp(email);
     expect(await db.collection("otp_verifications").countDocuments({ active: true })).toBe(0);
+    expect((await db.collection("otp_verifications").findOne({ normalizedEmail: email }))?.resendAllowedAt).toEqual(now);
   });
   it("rejects bad codes, expires challenges, and exhausts five attempts", async () => {
     await user(); await service.requestOtp(email);
-    for (let i = 0; i < 4; i++) await expect(service.verifyOtp(email, "999999")).rejects.toMatchObject({ status: 401 });
-    await expect(service.verifyOtp(email, "999999")).rejects.toMatchObject({ status: 429 });
+    const wrong = sent[0].otp === "999999" ? "888888" : "999999";
+    for (let i = 0; i < 4; i++) await expect(service.verifyOtp(email, wrong)).rejects.toMatchObject({ status: 401 });
+    await expect(service.verifyOtp(email, wrong)).rejects.toMatchObject({ status: 429 });
     await expect(service.verifyOtp(email, sent[0].otp)).rejects.toBeInstanceOf(AuthFailure);
     now = new Date(now.getTime() + 301_000); await service.requestOtp(email);
     expect(sent).toHaveLength(2);
@@ -94,17 +120,26 @@ describe("admin sessions", () => {
     await db.collection("users").updateOne({ _id: adminId }, { $set: { status: "INACTIVE" } });
     expect(await service.validate(loggedIn.token)).toBeNull();
   });
+  it("rejects an admin session after a role change", async () => {
+    const loggedIn = await login();
+    await db.collection("users").updateOne({ _id: adminId }, { $set: { role: "EMPLOYEE" } });
+    expect(await service.validate(loggedIn.token)).toBeNull();
+    await expect(service.refresh(loggedIn.token)).rejects.toMatchObject({ status: 401 });
+  });
   it("rejects invalid, old Java, and expired sessions", async () => {
     expect(await service.validate("invalid")).toBeNull();
     expect(await service.validate("java-refresh-token")).toBeNull();
     const loggedIn = await login(); now = new Date(now.getTime() + 31 * 24 * 60 * 60_000);
     expect(await service.validate(loggedIn.token)).toBeNull();
   });
-  it("rotates sessions and rejects reuse of the old token", async () => {
+  it("rotates sessions, rejects a stale token, and revokes on later reuse", async () => {
     const loggedIn = await login(); const renewed = await service.refresh(loggedIn.token);
     expect(renewed.token).not.toBe(loggedIn.token);
     expect(await service.validate(loggedIn.token)).toBeNull();
     expect(await service.validate(renewed.token)).not.toBeNull();
+    await expect(service.refresh(loggedIn.token)).rejects.toMatchObject({ status: 401 });
+    expect(await service.validate(renewed.token)).not.toBeNull();
+    now = new Date(now.getTime() + 31_000);
     await expect(service.refresh(loggedIn.token)).rejects.toMatchObject({ status: 401 });
     expect(await service.validate(renewed.token)).toBeNull();
   });
@@ -113,9 +148,17 @@ describe("admin sessions", () => {
     await service.logout(renewed.token);
     expect(await service.validate(renewed.token)).toBeNull();
   });
+  it("does not leave an active session after concurrent logout and refresh", async () => {
+    const loggedIn = await login();
+    const [renewed] = await Promise.allSettled([service.refresh(loggedIn.token), service.logout(loggedIn.token)]);
+    expect(await service.validate(loggedIn.token)).toBeNull();
+    if (renewed.status === "fulfilled") expect(await service.validate(renewed.value.token)).toBeNull();
+  });
   it("allows only one concurrent refresh", async () => {
     const loggedIn = await login();
     const outcomes = await Promise.allSettled([service.refresh(loggedIn.token), service.refresh(loggedIn.token)]);
     expect(outcomes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const winner = outcomes.find((result) => result.status === "fulfilled");
+    if (winner?.status === "fulfilled") expect(await service.validate(winner.value.token)).not.toBeNull();
   });
 });
