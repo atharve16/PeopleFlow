@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:unit": "vitest run src/lib/auth/rate-limit.test.ts src/lib/auth/routes.test.ts src/app/admin/layout.test.tsx",
+    "test:unit": "vitest run src/lib/auth/rate-limit.test.ts src/lib/auth/routes.test.ts src/app/admin/layout.test.tsx src/lib/gateway/forward.test.ts",
     "test:integration": "vitest run src/lib/auth/service.test.ts"
   },
   "dependencies": {
