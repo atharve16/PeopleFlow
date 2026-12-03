@@ -35,7 +35,7 @@ public class AttendanceMidnightScheduler {
             int closed = attendanceService.closeUnfinishedSessionsBefore(today);
             log.info("Automatic midnight attendance closure job completed. Terminated {} open sessions.", closed);
         } catch (Exception ex) {
-            log.error("Automatic midnight attendance closure job failed: {}", ex.getMessage(), ex);
+            log.error("Automatic midnight attendance closure job failed: {}", ex.getClass().getSimpleName());
         }
     }
 
@@ -53,7 +53,7 @@ public class AttendanceMidnightScheduler {
                 log.info("Recovered and automatically closed {} unfinished attendance sessions from previous dates.", closed);
             }
         } catch (Exception ex) {
-            log.warn("Attendance recovery check skipped on startup: {}", ex.getMessage());
+            log.warn("Attendance recovery check skipped on startup: {}", ex.getClass().getSimpleName());
         }
     }
 }

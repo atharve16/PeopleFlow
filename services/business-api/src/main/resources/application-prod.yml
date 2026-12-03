@@ -2,13 +2,18 @@ spring:
   data:
     mongodb:
       uri: ${MONGODB_URI}
-      database: ${MONGODB_DATABASE:hrms}
+      database: ${MONGODB_DATABASE}
       auto-index-creation: false
+
+server:
+  address: 0.0.0.0
 
 logging:
   level:
     root: INFO
     com.hrms: INFO
+    org.mongodb.driver.client: WARN
+    org.mongodb.driver.cluster: WARN
 
 springdoc:
   api-docs:

@@ -130,7 +130,7 @@ public class LeaveAllocationService {
     public void scheduledRollover() {
         try { transactions.executeWithoutResult(status -> rollover(YearMonth.from(time.companyDate()).minusMonths(1))); }
         catch (RuntimeException exception) { /* application logging is intentionally delegated to the scheduler logger */
-            org.slf4j.LoggerFactory.getLogger(getClass()).error("Leave rollover failed", exception);
+            org.slf4j.LoggerFactory.getLogger(getClass()).error("Leave rollover failed: {}", exception.getClass().getSimpleName());
         }
     }
 
@@ -161,7 +161,7 @@ public class LeaveAllocationService {
                 record.setEmployeeId(employee.getId()); record.setPeriod(source); record.setProcessedAt(time.now()); record.setStatus("COMPLETED");
                 try { rollovers.save(record); } catch (DuplicateKeyException ignored) { /* another scheduler instance won */ }
             } catch (RuntimeException exception) {
-                org.slf4j.LoggerFactory.getLogger(getClass()).error("Leave rollover failed for employee {} and period {}", employee.getId(), source, exception);
+                org.slf4j.LoggerFactory.getLogger(getClass()).error("Leave rollover failed for employee {} and period {}: {}", employee.getId(), source, exception.getClass().getSimpleName());
             }
         }
     }

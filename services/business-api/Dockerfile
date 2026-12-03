@@ -32,13 +32,13 @@ COPY --from=build --chown=spring:spring \
     /workspace/target/*.jar /app/app.jar
 
 # Application configuration
-ENV PORT=8080
+ENV PORT=10000
 
-# Cloud Run and other container platforms use PORT
-EXPOSE 8080
+# Render supplies PORT at runtime; 10000 is its default.
+EXPOSE 10000
 
 # Run as non-root user
 USER spring
 
 # Start Spring Boot application
-ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS:-} -jar /app/app.jar --server.port=${PORT:-8080}"]
+ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS:-} -jar /app/app.jar --server.port=${PORT:-10000}"]

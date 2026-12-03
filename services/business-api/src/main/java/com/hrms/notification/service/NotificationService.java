@@ -150,6 +150,6 @@ public class NotificationService {
 
     private static void runSafely(Runnable task) {
         try { task.run(); }
-        catch (Exception exception) { log.error("Post-commit notification email failed", exception); }
+        catch (Exception exception) { log.error("Post-commit notification email failed: {}", exception.getClass().getSimpleName()); }
     }
 }

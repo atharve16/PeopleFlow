@@ -112,9 +112,9 @@ public class AttendanceService {
                     ex.getStatus().value(), recordExists, openSession, ex.getMessage(), elapsedMs(started));
             throw ex;
         } catch (RuntimeException ex) {
-            log.error("Attendance check-in failed requestId={} employeeId={} workDate={} stage={} recordExists={} openSession={} durationMs={}",
+            log.error("Attendance check-in failed requestId={} employeeId={} workDate={} stage={} recordExists={} openSession={} durationMs={} type={}",
                     requestId(), e == null ? null : e.getId(), workDate, stage, recordExists, openSession,
-                    elapsedMs(started), ex);
+                    elapsedMs(started), ex.getClass().getSimpleName());
             throw ex;
         }
     }

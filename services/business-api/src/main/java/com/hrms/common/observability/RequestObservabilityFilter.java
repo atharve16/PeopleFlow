@@ -25,7 +25,7 @@ public class RequestObservabilityFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String requestId = request.getHeader(REQUEST_ID);
-        if (requestId == null || requestId.isBlank() || requestId.length() > 100) {
+        if (requestId == null || !requestId.matches("[A-Za-z0-9._-]{1,100}")) {
             requestId = UUID.randomUUID().toString();
         }
         long started = System.nanoTime();
