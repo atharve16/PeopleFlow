@@ -36,8 +36,8 @@ export function Choices<T extends string>({ label, options, value, onChange, nam
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><View style={styles.choices}>{options.map((option) => <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: option === value }} onPress={() => onChange(option)} style={[styles.choice, option === value && styles.selectedChoice]}><Text style={[styles.choiceText, option === value && styles.selectedChoiceText]}>{name?.(option) || option}</Text></Pressable>)}</View></View>;
 }
 
-export function Screen({ children, loading, error, refreshing, onRefresh }: { children: ReactNode; loading?: boolean; error?: string | null; refreshing?: boolean; onRefresh?: () => void }) {
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen} refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined}>{loading && <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Caption>Loading…</Caption></View>}{error && <Card><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{onRefresh && <Button title="Try again" secondary onPress={onRefresh} />}</Card>}{children}</ScrollView>;
+export function Screen({ children, leading, loading, error, refreshing, onRefresh }: { children: ReactNode; leading?: ReactNode; loading?: boolean; error?: string | null; refreshing?: boolean; onRefresh?: () => void }) {
+  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen} refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined}>{leading}{loading && <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Caption>Loading…</Caption></View>}{error && <Card><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{onRefresh && <Button title="Try again" secondary onPress={onRefresh} />}</Card>}{!loading && !error && children}</ScrollView>;
 }
 
 export const styles = StyleSheet.create({
