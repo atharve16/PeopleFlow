@@ -8,8 +8,21 @@
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.peopleflow.employee",
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+      "versionCode": 1,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
     },
-    "plugins": ["expo-secure-store", ["expo-location", { "locationWhenInUsePermission": "PeopleFlow uses your location to check office attendance and geofence eligibility." }]]
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "PeopleFlow uses your location to check office attendance and geofence eligibility."
+        }
+      ],
+      "@react-native-community/datetimepicker"
+    ]
   }
 }

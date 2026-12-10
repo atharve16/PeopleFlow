@@ -7,3 +7,12 @@ coverage/
 !.env.example
 *.tsbuildinfo
 *.log
+apps/employee-mobile/.gradle-local/
+apps/employee-mobile/.build-tools/
+apps/employee-mobile/dist/
+apps/employee-mobile/android/.gradle/
+apps/employee-mobile/android/build/
+apps/employee-mobile/android/app/build/
+apps/employee-mobile/android/local.properties
+apps/employee-mobile/android/keystore.properties
+apps/employee-mobile/android/app/*.keystore
