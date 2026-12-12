@@ -9,11 +9,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:unit": "vitest run src/lib/auth/rate-limit.test.ts src/lib/auth/routes.test.ts src/lib/auth/employee-token.test.ts src/app/admin/layout.test.tsx src/lib/gateway/forward.test.ts",
+    "test:unit": "vitest run src/lib/auth/routes.test.ts src/lib/auth/employee-token.test.ts src/app/admin/layout.test.tsx src/lib/gateway/forward.test.ts",
     "test:integration": "vitest run src/lib/auth/service.test.ts"
   },
   "dependencies": {
-    "@vercel/firewall": "^1.2.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.85.0",

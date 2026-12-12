@@ -6,9 +6,7 @@ import { issueEmployeeAccessToken } from "./employee-token";
 const auth = vi.hoisted(() => ({
   requestOtp: vi.fn(), verifyOtp: vi.fn(), refresh: vi.fn(), logout: vi.fn(), validate: vi.fn(), validateSessionId: vi.fn(),
 }));
-const limits = vi.hoisted(() => ({ ip: vi.fn(), email: vi.fn() }));
 vi.mock("./runtime", () => ({ authService: async () => auth, employeeAuthService: async () => auth }));
-vi.mock("./rate-limit", () => ({ limitAdminAuthIp: limits.ip, limitAdminAuthEmail: limits.email }));
 
 import { POST as requestOtp } from "@/app/api/auth/request-otp/route";
 import { POST as verifyOtp } from "@/app/api/auth/verify-otp/route";
@@ -55,18 +53,28 @@ describe("employee auth HTTP contract", () => {
 });
 describe("admin auth HTTP contract", () => {
   it("returns generic no-store responses for eligible and unknown email", async () => {
+    delete process.env.AUTH_FIREWALL_HOST_FOR_DEVELOPMENT;
     const first = await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "admin" }));
     const second = await requestOtp(req("/api/auth/request-otp", { email: "unknown@example.com", applicationType: "admin" }));
     expect(first.status).toBe(200); expect(first.headers.get("cache-control")).toBe("no-store");
     expect((await first.json()).message).toBe((await second.json()).message);
     expect(auth.requestOtp).toHaveBeenCalledTimes(2);
-    expect(limits.ip).toHaveBeenCalledTimes(2);
-    expect(limits.email).toHaveBeenCalledTimes(2);
   });
   it("routes employee OTP by scope and rejects invalid email before service lookup", async () => {
     expect((await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "employee" }))).status).toBe(200);
     expect((await requestOtp(req("/api/auth/request-otp", { email: "bad", applicationType: "admin" }))).status).toBe(400);
     expect(auth.requestOtp).toHaveBeenCalledOnce();
+  });
+  it("verifies admin and employee OTPs with no Firewall configuration", async () => {
+    delete process.env.AUTH_FIREWALL_HOST_FOR_DEVELOPMENT;
+    const admin = await verifyOtp(req("/api/auth/verify-otp", { email: "admin@example.com", otp: "123456", applicationType: "admin" }));
+    expect(admin.status).toBe(200);
+    expect(admin.headers.get("set-cookie")).toContain(COOKIE_NAME);
+    auth.verifyOtp.mockResolvedValueOnce({ user: { ...user, applicationType: "employee" }, token: "hrms1.employee.refresh", sessionId: "507f1f77bcf86cd799439011", expiresInSeconds: 900 });
+    const employee = await verifyOtp(req("/api/auth/verify-otp", { email: "employee@example.com", otp: "123456", applicationType: "employee" }));
+    expect(employee.status).toBe(200);
+    expect(employee.headers.get("set-cookie")).toBeNull();
+    expect((await employee.json()).data.refreshToken).toBe("hrms1.employee.refresh");
   });
   it("rejects cross-origin and missing-origin mutations", async () => {
     expect((await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "admin" }, undefined, "https://evil.example"))).status).toBe(403);
@@ -74,13 +82,6 @@ describe("admin auth HTTP contract", () => {
     expect((await logout(missing)).status).toBe(403);
     const crossSite = new NextRequest("http://localhost:3000/api/auth/logout", { method: "POST", headers: { origin: "http://localhost:3000", "sec-fetch-site": "cross-site" } });
     expect((await logout(crossSite)).status).toBe(403);
-  });
-  it("fails closed when either durable rate limit is unavailable", async () => {
-    limits.ip.mockRejectedValueOnce(new Error("Firewall unavailable"));
-    expect((await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "admin" }))).status).toBe(503);
-    limits.email.mockRejectedValueOnce(new Error("Firewall unavailable"));
-    expect((await requestOtp(req("/api/auth/request-otp", { email: "admin@example.com", applicationType: "admin" }))).status).toBe(503);
-    expect(auth.requestOtp).not.toHaveBeenCalled();
   });
   it("does not expose service error details or credentials", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
