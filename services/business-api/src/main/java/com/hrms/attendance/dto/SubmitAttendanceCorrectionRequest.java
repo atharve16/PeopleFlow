@@ -10,5 +10,11 @@ public record SubmitAttendanceCorrectionRequest(
         @NotNull MissingPunchType missingPunch,
         LocalTime requestedCheckInTime,
         LocalTime requestedCheckOutTime,
-        @NotBlank @Size(max = 1000) String reason
-) {}
+        @NotBlank @Size(max = 1000) String reason,
+        LocalDate requestedCheckOutDate
+) {
+    public SubmitAttendanceCorrectionRequest(LocalDate attendanceDate, MissingPunchType missingPunch,
+            LocalTime requestedCheckInTime, LocalTime requestedCheckOutTime, String reason) {
+        this(attendanceDate, missingPunch, requestedCheckInTime, requestedCheckOutTime, reason, null);
+    }
+}

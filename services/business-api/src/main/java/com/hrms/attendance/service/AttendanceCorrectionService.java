@@ -69,10 +69,17 @@ public class AttendanceCorrectionService {
             throw new ConflictException("A pending attendance correction already exists for this date");
         AttendanceScheduleService.Schedule schedule = schedule(employee.getId(), input.attendanceDate());
         Instant in = instant(input.attendanceDate(), input.requestedCheckInTime());
-        Instant out = instant(input.attendanceDate(), input.requestedCheckOutTime());
+        LocalDate checkoutDate = input.requestedCheckOutDate() == null ? input.attendanceDate() : input.requestedCheckOutDate();
+        Instant out = instant(checkoutDate, input.requestedCheckOutTime());
         validateInput(input, in, out, schedule);
         AttendanceRecord current = attendance.findByEmployeeIdAndWorkDate(employee.getId(), input.attendanceDate()).orElse(null);
         validateMissingPunch(input.missingPunch(), current);
+        if (input.missingPunch() == MissingPunchType.CHECK_OUT) {
+            AttendanceSession session = current.getSessions().stream()
+                    .filter(s -> s.getStatus() == SessionStatus.OPEN || s.getStatus() == SessionStatus.INCOMPLETE_CHECKOUT)
+                    .findFirst().orElseThrow();
+            if (!out.isAfter(session.getCheckInAt())) invalid("Corrected checkout must be after check-in");
+        }
         AttendanceCorrectionRequestEntity request = new AttendanceCorrectionRequestEntity();
         request.setId(new ObjectId().toHexString());
         request.setEmployeeId(employee.getId());
@@ -203,8 +210,8 @@ public class AttendanceCorrectionService {
             if (!request.getRequestedCheckOutAt().isAfter(session.getCheckInAt()))
                 throw new ApiException(ErrorCode.INVALID_ATTENDANCE_CORRECTION, HttpStatus.BAD_REQUEST, "Corrected checkout must be after check-in");
             LocalDate checkoutDate = request.getRequestedCheckOutAt().atZone(time.companyZoneId()).toLocalDate();
-            if (!checkoutDate.equals(request.getAttendanceDate()))
-                throw new ApiException(ErrorCode.INVALID_ATTENDANCE_CORRECTION, HttpStatus.BAD_REQUEST, "Corrected checkout must belong to the same attendance date");
+            if (checkoutDate.isBefore(request.getAttendanceDate()) || checkoutDate.isAfter(request.getAttendanceDate().plusDays(1)))
+                invalid("Corrected checkout must belong to the attendance date or following date");
 
             for (AttendanceSession other : record.getSessions()) {
                 if (other != session && other.getCheckInAt() != null && other.getCheckOutAt() != null) {
@@ -242,8 +249,8 @@ public class AttendanceCorrectionService {
                 if (!request.getRequestedCheckOutAt().isAfter(request.getRequestedCheckInAt()))
                     throw new ApiException(ErrorCode.INVALID_ATTENDANCE_CORRECTION, HttpStatus.BAD_REQUEST, "Corrected checkout must be after check-in");
                 LocalDate checkoutDate = request.getRequestedCheckOutAt().atZone(time.companyZoneId()).toLocalDate();
-                if (!checkoutDate.equals(request.getAttendanceDate()))
-                    throw new ApiException(ErrorCode.INVALID_ATTENDANCE_CORRECTION, HttpStatus.BAD_REQUEST, "Corrected checkout must belong to the same attendance date");
+                if (checkoutDate.isBefore(request.getAttendanceDate()) || checkoutDate.isAfter(request.getAttendanceDate().plusDays(1)))
+                    invalid("Corrected checkout must belong to the attendance date or following date");
 
                 for (AttendanceSession other : record.getSessions()) {
                     if (other != session && other.getCheckInAt() != null && other.getCheckOutAt() != null) {
@@ -327,6 +334,11 @@ public class AttendanceCorrectionService {
     }
 
     private void validateInput(SubmitAttendanceCorrectionRequest input, Instant in, Instant out, AttendanceScheduleService.Schedule schedule) {
+        if (input.requestedCheckOutDate() != null && (input.requestedCheckOutDate().isBefore(input.attendanceDate()) ||
+                input.requestedCheckOutDate().isAfter(input.attendanceDate().plusDays(1))))
+            invalid("Corrected checkout date must be the attendance date or following date");
+        if (input.missingPunch() == MissingPunchType.CHECK_IN && input.requestedCheckOutDate() != null)
+            invalid("Check-out date is not applicable to a check-in correction");
         if ((input.missingPunch() == MissingPunchType.CHECK_IN || input.missingPunch() == MissingPunchType.BOTH) && in == null)
             invalid("Requested check-in time is required");
         if ((input.missingPunch() == MissingPunchType.CHECK_OUT || input.missingPunch() == MissingPunchType.BOTH) && out == null)

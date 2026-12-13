@@ -18,6 +18,23 @@ beforeEach(() => {
 });
 
 describe("employee API client", () => {
+  it("submits correction local times and checkout date with bearer auth, and exposes validation and network failures", async () => {
+    const correction = { attendanceDate: "2026-12-04", missingPunch: "BOTH", requestedCheckInTime: "23:00", requestedCheckOutTime: "00:30", requestedCheckOutDate: "2026-12-05", reason: "Missed punches" };
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))
+      .mockResolvedValueOnce(ok({ id: "correction-1", ...correction, status: "PENDING" }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ success: false, message: "Invalid checkout", data: { code: "INVALID_ATTENDANCE_CORRECTION" } }), { status: 400 }))
+      .mockRejectedValueOnce(new TypeError("offline"));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await client();
+    await api.verifyOtp(user.email, "123456");
+    expect(await api.business("attendance/correction-requests", "POST", correction)).toMatchObject({ status: "PENDING" });
+    expect(fetchMock.mock.calls[1][0]).toBe("https://peopleflow.example.test/api/v1/attendance/correction-requests");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST", headers: { Authorization: "Bearer access-1", "Content-Type": "application/json" } });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(correction);
+    await expect(api.business("attendance/correction-requests", "POST", correction)).rejects.toMatchObject({ status: 400, code: "INVALID_ATTENDANCE_CORRECTION", message: "Invalid checkout" });
+    await expect(api.business("attendance/correction-requests", "POST", correction)).rejects.toMatchObject({ status: 0, code: "NETWORK_UNAVAILABLE" });
+    vi.unstubAllGlobals();
+  });
   it("requests employee OTP and stores only the rotating refresh credential", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(ok({ expiresInSeconds: 300 }))
       .mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }));

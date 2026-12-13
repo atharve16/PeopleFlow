@@ -162,6 +162,7 @@ export function useSubmitCorrectionMutation() {
       reason: string;
       requestedCheckInTime?: string;
       requestedCheckOutTime?: string;
+      requestedCheckOutDate?: string;
     }) => business<Correction>("attendance/correction-requests", "POST", payload),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: attendanceKeys.myCorrections() });

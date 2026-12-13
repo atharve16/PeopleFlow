@@ -79,6 +79,7 @@ export function AttendanceScreen() {
   const [corrPunch, setCorrPunch] = useState<PunchType>("CHECK_OUT");
   const [corrInTime, setCorrInTime] = useState("");
   const [corrOutTime, setCorrOutTime] = useState("");
+  const [corrOutDate, setCorrOutDate] = useState(today);
   const [corrReason, setCorrReason] = useState("");
 
   useEffect(() => {
@@ -169,7 +170,11 @@ export function AttendanceScreen() {
 
   const handleOpenCorrectionForDate = (date: string, missingPunch: "CHECK_OUT" | "BOTH") => {
     setCorrDate(date);
+    setCorrOutDate(date);
     setCorrPunch(missingPunch);
+    setCorrInTime("");
+    setCorrOutTime("");
+    setCorrReason("");
     setShowCorrectionForm(true);
   };
 
@@ -179,6 +184,7 @@ export function AttendanceScreen() {
       missingPunch: corrPunch,
       requestedCheckInTime: corrInTime,
       requestedCheckOutTime: corrOutTime,
+      requestedCheckOutDate: corrOutDate,
       reason: corrReason,
     });
     if (invalid) {
@@ -192,6 +198,7 @@ export function AttendanceScreen() {
         reason: corrReason.trim(),
         ...(corrPunch !== "CHECK_OUT" ? { requestedCheckInTime: corrInTime } : {}),
         ...(corrPunch !== "CHECK_IN" ? { requestedCheckOutTime: corrOutTime } : {}),
+        ...(corrPunch !== "CHECK_IN" ? { requestedCheckOutDate: corrOutDate } : {}),
       });
       setCorrReason("");
       setShowCorrectionForm(false);
@@ -369,8 +376,8 @@ export function AttendanceScreen() {
               <DateField
                 label="Attendance date"
                 value={corrDate}
-                onChange={setCorrDate}
-                maximumDate={new Date()}
+                onChange={(date) => { setCorrDate(date); setCorrOutDate(date); }}
+                maximumDate={new Date(`${today}T23:59:59`)}
               />
               <Choices
                 label="Missing punch"
@@ -381,14 +388,22 @@ export function AttendanceScreen() {
               />
               {corrPunch !== "CHECK_OUT" && (
                 <TimeField
-                  label="Requested check-in time"
+                  label="Requested check-in time (company time)"
                   value={corrInTime}
                   onChange={setCorrInTime}
                 />
               )}
               {corrPunch !== "CHECK_IN" && (
+                <DateField
+                  label="Requested check-out date"
+                  value={corrOutDate}
+                  onChange={setCorrOutDate}
+                  maximumDate={new Date(`${today}T23:59:59`)}
+                />
+              )}
+              {corrPunch !== "CHECK_IN" && (
                 <TimeField
-                  label="Requested check-out time"
+                  label="Requested check-out time (company time)"
                   value={corrOutTime}
                   onChange={setCorrOutTime}
                 />

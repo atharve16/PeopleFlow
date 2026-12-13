@@ -34,9 +34,10 @@ export function validateCorrection(input: {
   missingPunch: string;
   requestedCheckInTime?: string;
   requestedCheckOutTime?: string;
+  requestedCheckOutDate?: string;
   reason: string;
 }): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.attendanceDate)) return "Select an attendance date.";
+  if (!validIsoDate(input.attendanceDate)) return "Select an attendance date.";
   if (!PUNCH_TYPES.includes(input.missingPunch as PunchType)) return "Select a missing punch.";
   if (!input.reason.trim()) return "Reason is required.";
   if (input.reason.trim().length > 1000) return "Reason must be 1000 characters or fewer.";
@@ -46,10 +47,22 @@ export function validateCorrection(input: {
   if (input.missingPunch !== "CHECK_IN" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.requestedCheckOutTime || "")) {
     return "Select a valid check-out time.";
   }
-  if (input.requestedCheckInTime && input.requestedCheckOutTime && input.requestedCheckOutTime <= input.requestedCheckInTime) {
+  const outDate = input.requestedCheckOutDate ?? input.attendanceDate;
+  if (input.missingPunch !== "CHECK_IN" && (!validIsoDate(outDate) || outDate < input.attendanceDate ||
+      outDate > new Date(Date.UTC(Number(input.attendanceDate.slice(0, 4)), Number(input.attendanceDate.slice(5, 7)) - 1, Number(input.attendanceDate.slice(8, 10)) + 1)).toISOString().slice(0, 10))) {
+    return "Check-out date must be the attendance date or following date.";
+  }
+  if (input.missingPunch === "BOTH" && input.requestedCheckInTime && input.requestedCheckOutTime &&
+      outDate === input.attendanceDate && input.requestedCheckOutTime <= input.requestedCheckInTime) {
     return "Check-out must be later than check-in.";
   }
   return null;
+}
+
+function validIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 export function gpsRequest(coords: { latitude: number; longitude: number; accuracy: number | null }): {

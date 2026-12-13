@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { palette, radius, shadows, spacing, toneColors, type BadgeTone } from "./theme";
 import { isoDate, isoTime } from "./validation";
+import { correctionPickerValue } from "./correction-time";
 
 export const colors = {
   ink: palette.ink,
@@ -306,23 +307,24 @@ export function TimeField({
   onChange: (value: string) => void;
 }) {
   const [visible, setVisible] = useState(false);
-  const selected = new Date();
-  if (/^\d{2}:\d{2}$/.test(value)) {
-    const [hours, minutes] = value.split(":").map(Number);
-    selected.setHours(hours, minutes, 0, 0);
-  }
+  const selected = correctionPickerValue(value);
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label}: ${value || "not selected"}`}
-        onPress={() => setVisible(true)}
+      <TextInput
+        accessibilityLabel={label}
         style={styles.input}
-      >
-        <Text style={value ? styles.value : styles.placeholder}>{value || "Select time"}</Text>
-      </Pressable>
-      {visible && (
+        value={value}
+        onChangeText={onChange}
+        placeholder="HH:mm"
+        placeholderTextColor={palette.subtle}
+        keyboardType="numbers-and-punctuation"
+        maxLength={5}
+      />
+      {selected && <Pressable accessibilityRole="button" accessibilityLabel={`Adjust ${label}`} onPress={() => setVisible(true)}>
+        <Text style={styles.value}>Adjust with time picker</Text>
+      </Pressable>}
+      {visible && selected && (
         <DateTimePicker
           value={selected}
           mode="time"

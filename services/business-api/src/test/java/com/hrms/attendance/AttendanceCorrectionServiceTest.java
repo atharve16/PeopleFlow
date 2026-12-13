@@ -57,6 +57,25 @@ class AttendanceCorrectionServiceTest {
     }
 
     @Test
+    void overnightCheckoutUsesFollowingCompanyDateAndRejectsReversedRange() {
+        when(employees.findByUserId("user-1")).thenReturn(Optional.of(employee()));
+        when(attendance.findByEmployeeIdAndWorkDate(anyString(), any())).thenReturn(Optional.empty());
+        when(time.companyZoneId()).thenReturn(ZoneId.of("Asia/Kolkata"));
+        when(assignments.resolveHistorical(anyString(), any())).thenReturn(assignment());
+        ShiftSnapshot shift = new ShiftSnapshot();
+        var overnight = new AttendanceScheduleService.Schedule(LocalDate.of(2026, 11, 14), assignment(), shift, null,
+                Instant.parse("2026-11-14T17:30:00Z"), Instant.parse("2026-11-15T01:30:00Z"));
+        when(schedules.load(any(), any())).thenReturn(overnight);
+        when(requests.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var valid = new SubmitAttendanceCorrectionRequest(LocalDate.of(2026, 11, 14), MissingPunchType.BOTH,
+                LocalTime.of(23, 0), LocalTime.of(0, 30), "Night shift", LocalDate.of(2026, 11, 15));
+        assertThat(service.submit(valid, employeePrincipal).requestedCheckOutAt()).isEqualTo(Instant.parse("2026-11-14T19:00:00Z"));
+        var reversed = new SubmitAttendanceCorrectionRequest(LocalDate.of(2026, 11, 14), MissingPunchType.BOTH,
+                LocalTime.of(23, 0), LocalTime.of(0, 30), "Night shift", null);
+        assertThatThrownBy(() -> service.submit(reversed, employeePrincipal)).hasMessageContaining("earlier");
+    }
+
+    @Test
     void employeeCanRequestMissingCheckoutForIncompleteSession() {
         Employee employee = employee();
         when(employees.findByUserId("user-1")).thenReturn(Optional.of(employee));
