@@ -105,8 +105,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse<ApiError>> handleUnexpected(Exception exception, HttpServletRequest request) {
-        log.error("Unhandled request failure method={} path={} requestId={} type={}", request.getMethod(),
-                request.getRequestURI(), MDC.get("requestId"), exception.getClass().getSimpleName());
+        Throwable root = exception;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        StackTraceElement[] stack = root.getStackTrace();
+        String location = stack.length == 0 ? "unknown" : stack[0].getClassName() + ":" + stack[0].getLineNumber();
+        log.error("event=java_unexpected method={} path={} requestId={} type={} rootType={} rootLocation={}",
+                request.getMethod(), request.getRequestURI(), MDC.get("requestId"),
+                exception.getClass().getSimpleName(), root.getClass().getSimpleName(), location);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR,
                 "An unexpected error occurred", request, Map.of());
     }

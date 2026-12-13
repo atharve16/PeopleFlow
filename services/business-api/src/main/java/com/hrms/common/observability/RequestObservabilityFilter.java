@@ -11,6 +11,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerMapping;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -35,8 +36,10 @@ public class RequestObservabilityFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
         } finally {
             long durationMs = (System.nanoTime() - started) / 1_000_000;
-            log.info("HTTP {} {} -> {} in {} ms requestId={}", request.getMethod(),
-                    request.getRequestURI(), response.getStatus(), durationMs, requestId);
+            Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+            response.setHeader("Server-Timing", "java;dur=" + durationMs);
+            log.info("event=java_request method={} route={} status={} durationMs={} requestId={}", request.getMethod(),
+                    route == null ? request.getRequestURI() : route, response.getStatus(), durationMs, requestId);
             MDC.remove("requestId");
         }
     }

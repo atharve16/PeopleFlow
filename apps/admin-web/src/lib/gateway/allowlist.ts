@@ -74,3 +74,11 @@ export function allowedEmployeeRoute(method: string, path: readonly string[]): b
     return parts.length === path.length && parts.every((part, index) => part === ":id" ? id.test(path[index]) : part === path[index]);
   });
 }
+
+export function businessRouteTemplate(method: string, path: readonly string[]): string {
+  const template = [...(routes[method] ?? []), ...(employeeRoutes[method] ?? [])].find((candidate) => {
+    const parts = candidate.split("/");
+    return parts.length === path.length && parts.every((part, index) => part === ":id" ? id.test(path[index]) : part === path[index]);
+  });
+  return template ? `/api/v1/${template}` : "/api/v1/[unmatched]";
+}

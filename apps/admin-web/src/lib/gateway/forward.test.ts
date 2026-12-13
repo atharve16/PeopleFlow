@@ -79,6 +79,9 @@ describe("admin gateway", () => {
     expect(init?.body).toEqual(new TextEncoder().encode(input).buffer);
     const headers = new Headers(init?.headers);
     expect(headers.get("x-hrms-internal-user-id")).toBe(safeUser.id);
+    expect(headers.get("x-request-id")).toMatch(/^[A-Za-z0-9._-]+$/);
+    expect(result.headers.get("x-request-id")).toBe(headers.get("x-request-id"));
+    expect(result.headers.get("server-timing")).toContain("gateway;dur=");
     expect(headers.get("x-hrms-internal-application")).toBe("admin");
     expect(headers.get("x-hrms-internal-secret")).toBe(secret);
     expect(headers.has("authorization")).toBe(false);
@@ -109,6 +112,15 @@ describe("admin gateway", () => {
     expect((await forward("admin/employees", "POST", { origin: "https://evil.example" }, "{}" )).status).toBe(403);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it("forwards the reported holiday and employee query strings unchanged", async () => {
+    const holiday = "admin/holidays?active=true&fromDate=2026-12-13&page=0&limit=5&sortDirection=asc";
+    const employees = "admin/employees?page=0&limit=20&sortBy=createdAt&sortDirection=desc";
+    await forward(holiday);
+    await forward(employees);
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(`http://127.0.0.1:8080/api/v1/${holiday}`);
+    expect(String(vi.mocked(fetch).mock.calls[1][0])).toBe(`http://127.0.0.1:8080/api/v1/${employees}`);
+    expect(new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers).get("x-hrms-internal-application")).toBe("admin");
+  });
   it("forwards CSV/XLSX bytes and relevant headers", async () => {
     const bytes = new Uint8Array([80, 75, 3, 4]);
     vi.mocked(fetch).mockResolvedValueOnce(new Response(bytes, { status: 200, headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": "attachment; filename=report.xlsx", "set-cookie": "bad=secret", "x-hrms-internal-secret": secret } }));
@@ -131,6 +143,26 @@ describe("admin gateway", () => {
     expect(JSON.stringify(await unavailable.json())).not.toContain(secret);
     expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
     log.mockRestore();
+  });
+  it("classifies an upstream timeout as 504 and retains the request ID", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(fetch).mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
+    const result = await forward("admin/holidays?active=true&fromDate=2026-12-13&page=0&limit=5&sortDirection=asc");
+    expect(result.status).toBe(504);
+    expect((await result.json()).data.code).toBe("UPSTREAM_TIMEOUT");
+    expect(result.headers.get("x-request-id")).toBeTruthy();
+    expect(result.headers.get("server-timing")).toContain("upstream;dur=");
+    log.mockRestore();
+  });
+  it("preserves empty and non-JSON upstream responses", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const empty = await forward("admin/employees");
+    expect(empty.status).toBe(204);
+    expect(await empty.text()).toBe("");
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503, headers: { "content-type": "text/plain" } }));
+    const plain = await forward("admin/employees");
+    expect(plain.status).toBe(503);
+    expect(await plain.text()).toBe("temporarily unavailable");
   });
   it("fails closed for an unsafe upstream URL or missing shared secret", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
