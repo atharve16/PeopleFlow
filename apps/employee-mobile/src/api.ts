@@ -102,6 +102,7 @@ export async function currentUser(): Promise<EmployeeUser> {
   // Reuse it instead of making a second serial /api/auth/me round trip on app launch.
   if (restoredUser) return restoredUser;
   if (!accessToken && !(await refresh())) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
+  if (restoredUser) return restoredUser;
   let user: EmployeeUser;
   try { user = await request<EmployeeUser>("/api/auth/me", { headers: { Authorization: `Bearer ${accessToken}` } }); }
   catch (error) {

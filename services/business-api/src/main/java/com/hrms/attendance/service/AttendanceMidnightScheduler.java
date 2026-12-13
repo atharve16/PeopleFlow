@@ -53,7 +53,12 @@ public class AttendanceMidnightScheduler {
                 log.info("Recovered and automatically closed {} unfinished attendance sessions from previous dates.", closed);
             }
         } catch (Exception ex) {
-            log.warn("Attendance recovery check skipped on startup: {}", ex.getClass().getSimpleName());
+            Throwable root = ex;
+            while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+            StackTraceElement[] stack = root.getStackTrace();
+            String location = stack.length == 0 ? "unknown" : stack[0].getClassName() + ":" + stack[0].getLineNumber();
+            log.error("event=attendance_recovery_failed type={} rootType={} rootLocation={}",
+                    ex.getClass().getSimpleName(), root.getClass().getSimpleName(), location);
         }
     }
 }

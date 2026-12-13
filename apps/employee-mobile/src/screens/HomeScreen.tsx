@@ -7,7 +7,6 @@ import {
   formatDuration,
 } from "../attendance-time";
 import { AttendancePunchCard } from "../components/AttendancePunchCard";
-import { CalendarIcon, ClockIcon } from "../icons";
 import type { EmployeeTab } from "../navigation";
 import {
   useHolidaysForDate,
@@ -129,30 +128,28 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
 
   return (
     <Screen refreshing={isRefreshing} onRefresh={refreshAll}>
-      {/* Greeting Header */}
+      {/* Compact Greeting Row */}
       <View style={local.greetingBanner}>
         <View style={local.greetingLeft}>
           <Text style={local.greetingEyebrow}>{clock.greeting}</Text>
           <Text style={local.greetingTitle}>{fullName || "Welcome back"}</Text>
           {profile ? (
-            <View style={local.roleRow}>
-              <Text style={local.roleText}>
-                {profile.designation || "Employee"} · {profile.employeeCode}
-              </Text>
-            </View>
+            <Text style={local.roleText}>
+              {profile.designation || "Employee"} · {profile.employeeCode}
+            </Text>
           ) : null}
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open Profile"
           onPress={() => open("Profile")}
-          style={local.avatar}
+          style={({ pressed }) => [local.avatar, pressed && local.pressed]}
         >
           <Text style={local.avatarText}>{initials}</Text>
         </Pressable>
       </View>
 
-      {/* Prominent Attendance Check-in / Check-out Hero */}
+      {/* Attendance Check-in / Check-out */}
       <AttendancePunchCard
         statusData={statusQuery.data ?? null}
         todayRecord={todayQuery.data ?? null}
@@ -163,25 +160,22 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
         onRetry={() => void statusQuery.refetch()}
       />
 
-      {/* 2x2 Quick Metric Grid */}
+      {/* Compact 2x2 Quick Summary Grid */}
       <View style={local.statsGrid}>
         <Pressable
           accessibilityRole="button"
           onPress={() => open("Attendance")}
           style={({ pressed }) => [local.statCard, pressed && local.pressed]}
         >
-          <View style={local.statTop}>
-            <Text style={local.statLabel}>Logged Today</Text>
-            <ClockIcon size={15} color={palette.primary} />
-          </View>
+          <Text style={local.statLabel}>Logged today</Text>
           {statusQuery.isLoading ? (
-            <SkeletonBox width="60%" height={22} />
+            <SkeletonBox width="55%" height={20} />
           ) : statusQuery.isError ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : (
             <Text style={local.statValue}>{formatDuration(workedMinutesToday)}</Text>
           )}
-          <Text style={local.statHint}>Tap for calendar &amp; logs</Text>
+          <Text style={local.statHint}>Attendance log</Text>
         </Pressable>
 
         <Pressable
@@ -189,20 +183,17 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           onPress={() => open("Leave")}
           style={({ pressed }) => [local.statCard, pressed && local.pressed]}
         >
-          <View style={local.statTop}>
-            <Text style={local.statLabel}>Leave Balance</Text>
-            <CalendarIcon size={15} color={palette.leave} />
-          </View>
+          <Text style={local.statLabel}>Leave balance</Text>
           {balancesQuery.isLoading ? (
-            <SkeletonBox width="60%" height={22} />
+            <SkeletonBox width="55%" height={20} />
           ) : balancesQuery.isError ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : (
             <Text style={local.statValue}>
-              {totalAvailableLeave !== null ? `${totalAvailableLeave}d` : "—"}
+              {totalAvailableLeave !== null ? `${totalAvailableLeave} days` : "—"}
             </Text>
           )}
-          <Text style={local.statHint}>Available days</Text>
+          <Text style={local.statHint}>Available</Text>
         </Pressable>
 
         <Pressable
@@ -211,19 +202,17 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           style={({ pressed }) => [local.statCard, pressed && local.pressed]}
         >
           <View style={local.statTop}>
-            <Text style={local.statLabel}>Alerts</Text>
-            {unreadCount !== null && unreadCount > 0 && (
-              <View style={local.unreadDot} />
-            )}
+            <Text style={local.statLabel}>Notifications</Text>
+            {unreadCount !== null && unreadCount > 0 && <View style={local.unreadDot} />}
           </View>
           {unreadQuery.isLoading ? (
-            <SkeletonBox width="45%" height={22} />
+            <SkeletonBox width="40%" height={20} />
           ) : unreadQuery.isError ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : (
             <Text style={local.statValue}>{unreadCount ?? 0}</Text>
           )}
-          <Text style={local.statHint}>Unread notifications</Text>
+          <Text style={local.statHint}>Unread</Text>
         </Pressable>
 
         <Pressable
@@ -231,11 +220,9 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           onPress={() => open("Payroll")}
           style={({ pressed }) => [local.statCard, pressed && local.pressed]}
         >
-          <View style={local.statTop}>
-            <Text style={local.statLabel}>Latest Pay</Text>
-          </View>
+          <Text style={local.statLabel}>Latest pay</Text>
           {payrollQuery.isLoading ? (
-            <SkeletonBox width="70%" height={22} />
+            <SkeletonBox width="70%" height={20} />
           ) : payrollQuery.isError ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : latestPayroll ? (
@@ -248,7 +235,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           <Text style={local.statHint}>
             {latestPayroll
               ? `${latestPayroll.payrollMonth}/${latestPayroll.payrollYear} · ${latestPayroll.status}`
-              : "No payslips yet"}
+              : "No payslips"}
           </Text>
         </Pressable>
       </View>
@@ -257,14 +244,14 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
       <Card>
         <SectionHeader
           title="Recent attendance"
-          subtitle="Your latest daily punches"
+          subtitle="Latest recorded punches"
           actionLabel="Calendar"
           onAction={() => open("Attendance")}
         />
         {historyQuery.isLoading ? (
           <View style={local.stackGap}>
-            <SkeletonBox height={44} />
-            <SkeletonBox height={44} />
+            <SkeletonBox height={40} />
+            <SkeletonBox height={40} />
           </View>
         ) : historyQuery.isError ? (
           <ErrorBanner
@@ -272,7 +259,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
             onRetry={() => void historyQuery.refetch()}
           />
         ) : historyQuery.data?.content.length ? (
-          <View style={local.list}>
+          <View>
             {historyQuery.data.content.map((item, idx) => {
               const summary = summarizeAttendanceTimes(item, today);
               const isLast = idx === historyQuery.data.content.length - 1;
@@ -319,19 +306,19 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
       <Card>
         <SectionHeader
           title="Leave requests"
-          subtitle="Recent leave applications & status"
+          subtitle="Recent applications"
           actionLabel="Manage"
           onAction={() => open("Leave")}
         />
         {leavesQuery.isLoading ? (
-          <SkeletonBox height={44} />
+          <SkeletonBox height={40} />
         ) : leavesQuery.isError ? (
           <ErrorBanner
             message={message(leavesQuery.error)}
             onRetry={() => void leavesQuery.refetch()}
           />
         ) : leavesQuery.data?.content.length ? (
-          <View style={local.list}>
+          <View>
             {leavesQuery.data.content.map((item, idx) => {
               const isLast = idx === leavesQuery.data.content.length - 1;
               return (
@@ -359,7 +346,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
         ) : (
           <Empty
             message="No leave requests yet"
-            hint="Need time off? Apply directly from the Leave tab."
+            hint="Apply directly from the Leave tab."
           />
         )}
       </Card>
@@ -373,14 +360,14 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           onAction={() => open("Holidays")}
         />
         {holidaysQuery.isLoading ? (
-          <SkeletonBox height={44} />
+          <SkeletonBox height={40} />
         ) : holidaysQuery.isError ? (
           <ErrorBanner
             message={message(holidaysQuery.error)}
             onRetry={() => void holidaysQuery.refetch()}
           />
         ) : holidaysQuery.data?.length ? (
-          <View style={local.list}>
+          <View>
             {holidaysQuery.data.slice(0, 3).map((item, idx) => {
               const isLast = idx === Math.min(3, holidaysQuery.data.length) - 1;
               return (
@@ -393,7 +380,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
                       </Text>
                     ) : null}
                   </View>
-                  <Badge label={formatCalendarDate(item.date)} tone="info" />
+                  <Text style={local.holidayDate}>{formatCalendarDate(item.date)}</Text>
                 </View>
               );
             })}
@@ -413,49 +400,48 @@ const local = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     paddingHorizontal: 2,
+    paddingVertical: 2,
   },
   greetingLeft: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   greetingEyebrow: {
-    fontSize: 13,
-    fontWeight: "600",
+    fontSize: 12.5,
+    fontWeight: "500",
     color: palette.muted,
   },
   greetingTitle: {
-    fontSize: 24,
-    fontWeight: "800",
+    fontSize: 20,
+    fontWeight: "600",
     color: palette.ink,
-    letterSpacing: -0.4,
-  },
-  roleRow: {
-    marginTop: 2,
+    letterSpacing: -0.3,
   },
   roleText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: palette.primary,
+    fontSize: 12.5,
+    fontWeight: "500",
+    color: palette.muted,
+    marginTop: 1,
   },
   avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: palette.primarySoft,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: palette.primaryBorder,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarText: {
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.primaryDark,
   },
   statsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.md,
+    gap: spacing.sm + 2,
   },
   statCard: {
     width: "48%",
@@ -464,8 +450,9 @@ const local = StyleSheet.create({
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: radius.lg,
-    padding: spacing.md + 2,
-    gap: 6,
+    paddingHorizontal: spacing.md + 2,
+    paddingVertical: spacing.md,
+    gap: 3,
   },
   pressed: {
     opacity: 0.85,
@@ -477,43 +464,41 @@ const local = StyleSheet.create({
   },
   statLabel: {
     fontSize: 12,
-    fontWeight: "600",
+    fontWeight: "500",
     color: palette.muted,
   },
   statValue: {
-    fontSize: 21,
-    fontWeight: "800",
+    fontSize: 18,
+    fontWeight: "600",
     color: palette.ink,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
+    fontVariant: ["tabular-nums"],
   },
   statError: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13,
+    fontWeight: "600",
     color: palette.danger,
   },
   statHint: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: palette.subtle,
-    fontWeight: "500",
+    fontWeight: "400",
   },
   unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: palette.warning,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: palette.primary,
   },
   stackGap: {
     gap: 8,
-  },
-  list: {
-    gap: 0,
   },
   rowItem: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 11,
-    borderBottomWidth: 1,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     gap: 10,
   },
@@ -523,28 +508,36 @@ const local = StyleSheet.create({
   },
   rowMain: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   rowTitle: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.ink,
   },
   rowSub: {
     fontSize: 12,
     color: palette.muted,
+    fontVariant: ["tabular-nums"],
   },
   missedInline: {
     color: palette.danger,
-    fontWeight: "700",
+    fontWeight: "600",
   },
   rowRight: {
     alignItems: "flex-end",
-    gap: 4,
+    gap: 3,
   },
   rowMeta: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: palette.muted,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+  },
+  holidayDate: {
+    fontSize: 12.5,
     fontWeight: "600",
+    color: palette.inkSecondary,
+    fontVariant: ["tabular-nums"],
   },
 });

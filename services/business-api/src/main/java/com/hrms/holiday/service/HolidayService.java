@@ -14,6 +14,9 @@ import org.bson.types.ObjectId;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -21,6 +24,7 @@ import java.util.*;
 
 @Service
 public class HolidayService {
+    private static final Logger log = LoggerFactory.getLogger(HolidayService.class);
     private final CompanyHolidayRepository holidays;
     private final EmployeeRepository employees;
     private final CompanyTimeProvider time;
@@ -107,12 +111,20 @@ public class HolidayService {
 
     public List<EmployeeHolidayResponse> employeeList(Integer year, LocalDate fromDate, LocalDate toDate,
                                                        AuthPrincipal principal) {
+        long started = System.nanoTime();
         validateEmployee(principal);
+        long employeeMs = (System.nanoTime() - started) / 1_000_000;
         DateRange range = range(year, fromDate, toDate, true);
         LocalDate from = range.from() == null ? LocalDate.of(2000, 1, 1) : range.from();
         LocalDate to = range.to() == null ? LocalDate.of(2200, 12, 31) : range.to();
-        return holidays.findByDateBetweenAndActiveTrueOrderByDateAsc(from, to).stream()
-                .map(EmployeeHolidayResponse::from).toList();
+        long queryStarted = System.nanoTime();
+        try {
+            return holidays.findByDateBetweenAndActiveTrueOrderByDateAsc(from, to).stream()
+                    .map(EmployeeHolidayResponse::from).toList();
+        } finally {
+            log.info("event=holiday_list_stage requestId={} employeeLookupMs={} repositoryAndMappingMs={}",
+                    MDC.get("requestId"), employeeMs, (System.nanoTime() - queryStarted) / 1_000_000);
+        }
     }
 
     public List<EmployeeHolidayResponse> upcoming(AuthPrincipal principal) {

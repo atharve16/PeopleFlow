@@ -118,6 +118,8 @@ class AttendanceMidnightClosureTest {
         assertThat(yesterdayRecord.getAttendanceStatus()).isEqualTo(AttendanceStatus.HALF_DAY);
 
         verify(attendanceRepository).save(yesterdayRecord);
+        verify(auditService).recordSystem(eq("ATTENDANCE_AUTO_CLOSE_MIDNIGHT"), eq("ATTENDANCE"),
+                eq(yesterdayRecord.getId()), anyMap(), anyMap(), anyString());
     }
 
     @Test

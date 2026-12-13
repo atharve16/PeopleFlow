@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { companyTodayIso, formatCalendarDate, formatDateTimeShort } from "../attendance-time";
+import {
+  companyTodayIso,
+  formatCalendarDate,
+  formatDateTimeShort,
+  formatWeekdayName,
+  parseIsoDateParts,
+} from "../attendance-time";
 import { payslipIdentity } from "../payslip";
 import {
   useApplyLeaveMutation,
@@ -34,6 +40,11 @@ import {
   TextField,
 } from "../ui";
 import { dateTime, LEAVE_TYPES, money, shortDate, validateLeave, type LeaveType } from "../validation";
+
+const SHORT_MONTHS = [
+  "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+  "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+] as const;
 
 const message = (err: unknown) =>
   err instanceof Error ? err.message : "Something went wrong. Try again.";
@@ -208,8 +219,10 @@ export function LeaveScreen({
           <View style={local.balanceGrid}>
             {balancesQuery.data.map((item) => (
               <View key={item.id} style={local.balanceTile}>
-                <Text style={local.balanceCode}>{item.leaveType}</Text>
-                <Text style={local.balanceValue}>{item.availableDays}d</Text>
+                <View style={local.balanceTop}>
+                  <Text style={local.balanceCode}>{item.leaveType}</Text>
+                  <Text style={local.balanceValue}>{item.availableDays}d</Text>
+                </View>
                 <Text style={local.balanceName} numberOfLines={1}>
                   {item.leaveTypeName}
                 </Text>
@@ -247,7 +260,7 @@ export function LeaveScreen({
       </Card>
 
       <Card>
-        <SectionHeader title="Apply for leave" subtitle="Submit a new leave request for HR review" />
+        <SectionHeader title="Apply for leave" subtitle="Submit a request for HR review" />
         <Choices
           label="Leave type"
           options={LEAVE_TYPES}
@@ -286,7 +299,7 @@ export function LeaveScreen({
       </Card>
 
       <Card>
-        <SectionHeader title="My leave requests" subtitle="Tap any request to view details" />
+        <SectionHeader title="My leave requests" subtitle="Select any request to inspect" />
         {requestsQuery.isLoading ? (
           <SkeletonBox height={52} />
         ) : requestsQuery.isError ? (
@@ -311,18 +324,17 @@ export function LeaveScreen({
                     {item.leaveTypeName} ({item.leaveType})
                   </Text>
                   <Text style={local.listSub}>
-                    {formatCalendarDate(item.startDate)} to {formatCalendarDate(item.endDate)} ·{" "}
-                    {item.totalDays} day(s)
+                    {formatCalendarDate(item.startDate)}
+                    {item.endDate !== item.startDate
+                      ? ` – ${formatCalendarDate(item.endDate)}`
+                      : ""}{" "}
+                    · {item.totalDays} day(s)
                   </Text>
                 </View>
                 <Badge label={item.status} tone={toneForStatus(item.status)} />
               </Pressable>
             ))}
-            <Paging
-              page={page}
-              last={requestsQuery.data.last}
-              onPage={setPage}
-            />
+            <Paging page={page} last={requestsQuery.data.last} onPage={setPage} />
           </>
         ) : (
           <Empty message="No leave requests yet." />
@@ -344,20 +356,29 @@ export function HolidaysScreen() {
       <Card>
         <SectionHeader title="Company holidays" subtitle="Observed holidays for this year" />
         {query.data?.length ? (
-          query.data.map((item, idx) => (
-            <View
-              key={item.id}
-              style={[local.listRow, idx === query.data.length - 1 && local.listRowLast]}
-            >
-              <View style={local.listMain}>
-                <Text style={local.listTitle}>{item.name}</Text>
-                {item.description ? (
-                  <Text style={local.listSub}>{item.description}</Text>
-                ) : null}
+          query.data.map((item, idx) => {
+            const parts = parseIsoDateParts(item.date.slice(0, 10));
+            const monthLabel = parts ? SHORT_MONTHS[parts.month - 1] : "";
+            const dayLabel = parts ? String(parts.day).padStart(2, "0") : "—";
+            return (
+              <View
+                key={item.id}
+                style={[local.holidayRow, idx === query.data.length - 1 && local.listRowLast]}
+              >
+                <View style={local.dateBlock}>
+                  <Text style={local.dateBlockMonth}>{monthLabel}</Text>
+                  <Text style={local.dateBlockDay}>{dayLabel}</Text>
+                </View>
+                <View style={local.listMain}>
+                  <Text style={local.listTitle}>{item.name}</Text>
+                  <Text style={local.listSub}>
+                    {formatWeekdayName(item.date)}
+                    {item.description ? ` · ${item.description}` : ""}
+                  </Text>
+                </View>
               </View>
-              <Badge label={formatCalendarDate(item.date)} tone="info" />
-            </View>
-          ))
+            );
+          })
         ) : (
           <Empty message="No holidays are published." />
         )}
@@ -397,7 +418,7 @@ export function PayrollScreen({
               <Badge label={payslip.status} tone={toneForStatus(payslip.status)} />
             </View>
             <View style={local.netPayBox}>
-              <Text style={local.netPayLabel}>NET SALARY</Text>
+              <Text style={local.netPayLabel}>Net salary</Text>
               <Text style={local.netPayValue}>{money(payslip.netSalary)}</Text>
             </View>
             <Line label="Employee" value={identity?.employee} />
@@ -445,7 +466,7 @@ export function PayrollScreen({
       onRefresh={() => void listQuery.refetch()}
     >
       <Card>
-        <SectionHeader title="My payroll" subtitle="Tap a month to inspect your payslip" />
+        <SectionHeader title="My payroll" subtitle="Select a period to view payslip" />
         {listQuery.data?.items.length ? (
           <>
             {listQuery.data.items.map((item, idx) => (
@@ -460,9 +481,9 @@ export function PayrollScreen({
               >
                 <View style={local.listMain}>
                   <Text style={local.listTitle}>
-                    {item.payrollMonth}/{item.payrollYear} · {money(item.netSalary)}
+                    {item.payrollMonth}/{item.payrollYear}
                   </Text>
-                  <Text style={local.listSub}>Tap to view detailed payslip</Text>
+                  <Text style={local.payrollAmount}>{money(item.netSalary)}</Text>
                 </View>
                 <Badge label={item.status} tone={toneForStatus(item.status)} />
               </Pressable>
@@ -500,7 +521,7 @@ export function NotificationsScreen() {
       <Card>
         <SectionHeader
           title="Notifications"
-          subtitle={`${unread} unread message(s)`}
+          subtitle={`${unread} unread`}
           actionLabel={unread > 0 ? "Mark all read" : undefined}
           onAction={
             unread > 0 && !busy
@@ -516,31 +537,39 @@ export function NotificationsScreen() {
               <View
                 key={item.id}
                 style={[
-                  local.notifCard,
-                  !item.isRead && local.notifUnread,
+                  local.notifRow,
+                  !item.isRead && local.notifRowUnread,
                   idx === listQuery.data.content.length - 1 && local.listRowLast,
                 ]}
               >
                 <View style={local.topRow}>
                   <View style={local.notifTitleRow}>
                     {!item.isRead && <View style={local.dot} />}
-                    <Text style={local.listTitle}>{item.title}</Text>
+                    <Text
+                      style={[
+                        local.notifTitle,
+                        item.isRead ? local.notifTitleRead : local.notifTitleUnread,
+                      ]}
+                    >
+                      {item.title}
+                    </Text>
                   </View>
                   <Text style={local.notifTime}>{formatDateTimeShort(item.createdAt)}</Text>
                 </View>
                 <Text style={local.listSub}>{item.message}</Text>
                 {!item.isRead && (
-                  <Button
-                    title="Mark as read"
-                    secondary
-                    compact
+                  <Pressable
+                    accessibilityRole="button"
                     disabled={busy}
                     onPress={() => {
                       void markOne
                         .mutateAsync(item.id)
                         .catch((err) => Alert.alert("Notifications", message(err)));
                     }}
-                  />
+                    style={local.markReadBtn}
+                  >
+                    <Text style={local.markReadText}>Mark as read</Text>
+                  </Pressable>
                 )}
               </View>
             ))}
@@ -570,7 +599,7 @@ export function ProfileScreen() {
     >
       {item && (
         <>
-          <Card elevated>
+          <Card>
             <View style={local.profileTop}>
               <View style={local.profileAvatar}>
                 <Text style={local.profileAvatarText}>{initials}</Text>
@@ -582,10 +611,12 @@ export function ProfileScreen() {
                 <Text style={local.listSub}>
                   {item.designation || "Employee"} · {item.employeeCode}
                 </Text>
-                <Badge
-                  label={item.employmentStatus}
-                  tone={toneForStatus(item.employmentStatus)}
-                />
+                <View style={local.profileBadgeWrap}>
+                  <Badge
+                    label={item.employmentStatus}
+                    tone={toneForStatus(item.employmentStatus)}
+                  />
+                </View>
               </View>
             </View>
           </Card>
@@ -653,47 +684,54 @@ const local = StyleSheet.create({
     width: "48%",
     flexGrow: 1,
     backgroundColor: palette.surfaceAlt,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     borderRadius: radius.md,
     padding: spacing.md,
     gap: 2,
   },
+  balanceTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+  },
   balanceCode: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: palette.primary,
-  },
-  balanceValue: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: palette.ink,
-  },
-  balanceName: {
     fontSize: 12,
     fontWeight: "600",
+    color: palette.primaryDark,
+  },
+  balanceValue: {
+    fontSize: 18,
+    fontWeight: "600",
+    color: palette.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  balanceName: {
+    fontSize: 12.5,
+    fontWeight: "500",
     color: palette.inkSecondary,
   },
   balanceMeta: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: palette.muted,
+    fontVariant: ["tabular-nums"],
   },
   divider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
     backgroundColor: palette.border,
     marginVertical: 2,
   },
   subSectionTitle: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.ink,
   },
   listRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 11,
-    borderBottomWidth: 1,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     gap: 10,
   },
@@ -703,49 +741,86 @@ const local = StyleSheet.create({
   },
   listMain: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   listTitle: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.ink,
   },
   listSub: {
-    fontSize: 12,
+    fontSize: 12.5,
     color: palette.muted,
     lineHeight: 18,
   },
-  netPayBox: {
-    backgroundColor: palette.primarySoft,
-    borderWidth: 1,
-    borderColor: palette.primaryBorder,
-    borderRadius: radius.md,
-    padding: spacing.md,
+  holidayRow: {
+    flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    gap: 12,
+  },
+  dateBlock: {
+    width: 44,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    backgroundColor: palette.surfaceAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dateBlockMonth: {
+    fontSize: 9.5,
+    fontWeight: "600",
+    color: palette.muted,
+    letterSpacing: 0.4,
+  },
+  dateBlockDay: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: palette.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  payrollAmount: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: palette.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  netPayBox: {
+    backgroundColor: palette.surfaceAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    borderRadius: radius.md,
+    paddingVertical: 12,
+    paddingHorizontal: spacing.md,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   netPayLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: palette.primary,
-    letterSpacing: 0.7,
+    fontSize: 13,
+    fontWeight: "500",
+    color: palette.muted,
   },
   netPayValue: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: palette.primaryDark,
+    fontSize: 21,
+    fontWeight: "700",
+    color: palette.ink,
+    fontVariant: ["tabular-nums"],
   },
-  notifCard: {
-    paddingVertical: 12,
-    borderBottomWidth: 1,
+  notifRow: {
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-    gap: 6,
+    gap: 4,
   },
-  notifUnread: {
-    backgroundColor: palette.primarySoft,
-    marginHorizontal: -spacing.md,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.sm,
+  notifRowUnread: {
+    borderLeftWidth: 2.5,
+    borderLeftColor: palette.primary,
+    paddingLeft: 10,
   },
   notifTitleRow: {
     flex: 1,
@@ -753,15 +828,37 @@ const local = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
+  notifTitle: {
+    fontSize: 13.5,
+    flex: 1,
+  },
+  notifTitleUnread: {
+    fontWeight: "600",
+    color: palette.ink,
+  },
+  notifTitleRead: {
+    fontWeight: "500",
+    color: palette.inkSecondary,
+  },
   dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: palette.primary,
   },
   notifTime: {
-    fontSize: 11,
-    color: palette.muted,
+    fontSize: 11.5,
+    color: palette.subtle,
+    fontVariant: ["tabular-nums"],
+  },
+  markReadBtn: {
+    alignSelf: "flex-start",
+    paddingTop: 2,
+  },
+  markReadText: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: palette.primary,
   },
   profileTop: {
     flexDirection: "row",
@@ -769,23 +866,26 @@ const local = StyleSheet.create({
     gap: 14,
   },
   profileAvatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     backgroundColor: palette.primarySoft,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: palette.primaryBorder,
     alignItems: "center",
     justifyContent: "center",
   },
   profileAvatarText: {
-    fontSize: 21,
-    fontWeight: "800",
+    fontSize: 17,
+    fontWeight: "600",
     color: palette.primaryDark,
   },
   profileName: {
-    fontSize: 20,
-    fontWeight: "800",
+    fontSize: 17.5,
+    fontWeight: "600",
     color: palette.ink,
+  },
+  profileBadgeWrap: {
+    marginTop: 4,
   },
 });

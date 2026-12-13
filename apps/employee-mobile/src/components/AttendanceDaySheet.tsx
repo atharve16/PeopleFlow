@@ -64,16 +64,14 @@ export function AttendanceDaySheet({ cell, today, onClose, onRequestCorrection }
           style={local.backdropPress}
           onPress={onClose}
         />
-        <View style={[local.sheet, { paddingBottom: Math.max(insets.bottom + 16, 24) }]}>
-          {/* Handle bar */}
+        <View style={[local.sheet, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}>
           <View style={local.handleWrap}>
             <View style={local.handle} />
           </View>
 
-          {/* Header */}
           <View style={local.sheetHeader}>
             <View style={local.sheetHeaderText}>
-              <Text style={local.sheetEyebrow}>ATTENDANCE DETAILS</Text>
+              <Text style={local.sheetSubtitle}>Attendance details</Text>
               <Text style={local.sheetDate}>{formatCalendarDateWithWeekday(cell.date)}</Text>
             </View>
             <Badge label={badge.title} tone={badge.tone} />
@@ -134,7 +132,7 @@ export function AttendanceDaySheet({ cell, today, onClose, onRequestCorrection }
                   <View style={local.missedBanner}>
                     <Text style={local.missedTitle}>Check-out was missed</Text>
                     <Text style={local.missedText}>
-                      Your check-in time is preserved, and check-out is marked as Missed rather than using an estimated time. Submit a checkout correction request if you worked the full shift.
+                      Your check-in time is preserved, and check-out is marked as Missed rather than using an estimated time. Submit a checkout correction request if needed.
                     </Text>
                     {onRequestCorrection && (
                       <Button
@@ -150,7 +148,6 @@ export function AttendanceDaySheet({ cell, today, onClose, onRequestCorrection }
                   </View>
                 )}
 
-                {/* Sessions list */}
                 <View style={local.sessionsSection}>
                   <Text style={local.sectionTitle}>
                     Sessions ({attendance.sessions.length})
@@ -212,7 +209,7 @@ export function AttendanceDaySheet({ cell, today, onClose, onRequestCorrection }
                   <Line label="Attendance date" value={formatCalendarDate(cell.date)} />
                   <Line
                     label="Attendance status"
-                    value={<Text style={{ color: palette.danger, fontWeight: "700" }}>Absent</Text>}
+                    value={<Text style={{ color: palette.danger, fontWeight: "600" }}>Absent</Text>}
                     last
                   />
                 </View>
@@ -287,7 +284,7 @@ export function AttendanceDaySheet({ cell, today, onClose, onRequestCorrection }
 const local = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.48)",
+    backgroundColor: "rgba(17, 24, 39, 0.44)",
     justifyContent: "flex-end",
   },
   backdropPress: {
@@ -295,8 +292,8 @@ const local = StyleSheet.create({
   },
   sheet: {
     backgroundColor: palette.surface,
-    borderTopLeftRadius: radius.xl + 4,
-    borderTopRightRadius: radius.xl + 4,
+    borderTopLeftRadius: radius.xl + 2,
+    borderTopRightRadius: radius.xl + 2,
     paddingHorizontal: spacing.lg + 2,
     paddingTop: 10,
     maxHeight: "85%",
@@ -304,10 +301,10 @@ const local = StyleSheet.create({
   },
   handleWrap: {
     alignItems: "center",
-    paddingBottom: 4,
+    paddingBottom: 2,
   },
   handle: {
-    width: 40,
+    width: 36,
     height: 4,
     borderRadius: 2,
     backgroundColor: palette.borderStrong,
@@ -317,23 +314,22 @@ const local = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "flex-start",
     gap: 12,
-    paddingBottom: spacing.sm,
-    borderBottomWidth: 1,
+    paddingBottom: spacing.sm + 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
   },
   sheetHeaderText: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
-  sheetEyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: palette.primary,
-    letterSpacing: 0.7,
+  sheetSubtitle: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: palette.muted,
   },
   sheetDate: {
-    fontSize: 18,
-    fontWeight: "800",
+    fontSize: 16.5,
+    fontWeight: "600",
     color: palette.ink,
   },
   sheetBody: {
@@ -342,50 +338,51 @@ const local = StyleSheet.create({
   },
   summaryCard: {
     backgroundColor: palette.surfaceAlt,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md + 2,
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
   inlineValue: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.ink,
+    fontVariant: ["tabular-nums"],
   },
   missedBanner: {
     backgroundColor: palette.warningSoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.warningBorder,
     borderRadius: radius.md,
     padding: spacing.md,
     gap: 8,
   },
   missedTitle: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.warningText,
   },
   missedText: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: palette.warningText,
     lineHeight: 18,
   },
   infoCalloutDanger: {
     backgroundColor: palette.dangerSoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.dangerBorder,
     borderRadius: radius.md,
     padding: spacing.md,
     gap: 8,
   },
   calloutTitleDanger: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.dangerText,
   },
   calloutBody: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: palette.inkSecondary,
     lineHeight: 18,
   },
@@ -393,8 +390,8 @@ const local = StyleSheet.create({
     gap: spacing.sm,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.ink,
   },
   sessionCard: {
@@ -404,7 +401,7 @@ const local = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: spacing.md + 2,
     paddingTop: spacing.md,
-    paddingBottom: 4,
+    paddingBottom: 2,
   },
   sessionTop: {
     flexDirection: "row",
@@ -414,7 +411,7 @@ const local = StyleSheet.create({
   },
   sessionIndex: {
     fontSize: 13,
-    fontWeight: "700",
+    fontWeight: "600",
     color: palette.ink,
   },
   mutedNote: {

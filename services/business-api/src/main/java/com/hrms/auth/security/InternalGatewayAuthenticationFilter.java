@@ -16,6 +16,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +29,7 @@ import java.util.Locale;
 
 /** Authenticates the Next.js gateway on every business API route. */
 public final class InternalGatewayAuthenticationFilter extends OncePerRequestFilter {
+    private static final Logger log = LoggerFactory.getLogger(InternalGatewayAuthenticationFilter.class);
     private static final String PREFIX = "x-hrms-internal-";
     private static final String SECRET = "X-HRMS-Internal-Secret";
     private static final String USER_ID = "X-HRMS-Internal-User-Id";
@@ -71,7 +75,14 @@ public final class InternalGatewayAuthenticationFilter extends OncePerRequestFil
             errors.forbidden(request, response);
             return;
         }
-        AuthPrincipal principal = resolvePrincipal(userId, application);
+        long actorStarted = System.nanoTime();
+        AuthPrincipal principal;
+        try {
+            principal = resolvePrincipal(userId, application);
+        } finally {
+            log.info("event=actor_resolution requestId={} durationMs={}", MDC.get("requestId"),
+                    (System.nanoTime() - actorStarted) / 1_000_000);
+        }
         if (principal == null) {
             errors.unauthorized(request, response);
             return;

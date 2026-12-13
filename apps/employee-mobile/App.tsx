@@ -152,9 +152,9 @@ function EmployeeRoot() {
               <Text style={local.logoText}>PF</Text>
             </View>
             <Text style={local.brand}>PeopleFlow</Text>
-            <Caption>Employee self-service portal</Caption>
+            <Caption>Employee self-service</Caption>
           </View>
-          <Card elevated>
+          <Card>
             <TextField
               label="Work email"
               value={email}
@@ -302,13 +302,12 @@ function AuthenticatedShell({
   return (
     <SafeAreaView style={styles.root} edges={["top", "left", "right", "bottom"]}>
       <StatusBar style="dark" />
-      {/* App Header */}
       <View style={local.header}>
         <View style={local.headerLeft}>
           <View style={local.headerLogo}>
             <Text style={local.headerLogoText}>PF</Text>
           </View>
-          <View>
+          <View style={local.headerTitleCol}>
             <Text style={local.brandSmall}>PeopleFlow</Text>
             <Text style={local.headerEmail} numberOfLines={1}>
               {user.email}
@@ -318,13 +317,13 @@ function AuthenticatedShell({
         <Pressable
           accessibilityRole="button"
           onPress={onSignOut}
-          style={({ pressed }) => [local.signOutPill, pressed && { opacity: 0.7 }]}
+          hitSlop={8}
+          style={({ pressed }) => [local.signOutBtn, pressed && { opacity: 0.65 }]}
         >
           <Text style={local.signOutText}>{busy ? "Signing out…" : "Sign out"}</Text>
         </Pressable>
       </View>
 
-      {/* Main Content */}
       <View style={local.content}>
         {tab === "Home" ? (
           <HomeScreen open={onSelectTab} />
@@ -343,7 +342,6 @@ function AuthenticatedShell({
         )}
       </View>
 
-      {/* Bottom Tab Bar */}
       <View style={local.tabBarWrap}>
         <ScrollView
           horizontal
@@ -391,12 +389,12 @@ const local = StyleSheet.create({
   },
   authHeader: {
     alignItems: "center",
-    gap: 6,
+    gap: 4,
   },
   logoBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
+    width: 46,
+    height: 46,
+    borderRadius: 11,
     backgroundColor: palette.primary,
     alignItems: "center",
     justifyContent: "center",
@@ -404,23 +402,23 @@ const local = StyleSheet.create({
   },
   logoText: {
     color: palette.white,
-    fontSize: 22,
-    fontWeight: "800",
+    fontSize: 18,
+    fontWeight: "700",
   },
   brand: {
     color: palette.ink,
-    fontSize: 30,
-    fontWeight: "800",
-    letterSpacing: -0.5,
+    fontSize: 25,
+    fontWeight: "700",
+    letterSpacing: -0.4,
   },
   header: {
     backgroundColor: palette.surface,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: 10,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     gap: 12,
   },
@@ -431,62 +429,61 @@ const local = StyleSheet.create({
     gap: 10,
   },
   headerLogo: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 30,
+    height: 30,
+    borderRadius: radius.sm + 1,
     backgroundColor: palette.primary,
     alignItems: "center",
     justifyContent: "center",
   },
   headerLogoText: {
     color: palette.white,
-    fontSize: 13,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  headerTitleCol: {
+    flex: 1,
   },
   brandSmall: {
     color: palette.ink,
-    fontSize: 17,
-    fontWeight: "800",
-    letterSpacing: -0.3,
+    fontSize: 15.5,
+    fontWeight: "600",
+    letterSpacing: -0.2,
   },
   headerEmail: {
     color: palette.muted,
-    fontSize: 12,
+    fontSize: 11.5,
   },
-  signOutPill: {
-    backgroundColor: palette.surfaceAlt,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  signOutBtn: {
+    paddingVertical: 5,
+    paddingHorizontal: 8,
   },
   signOutText: {
-    color: palette.primaryDark,
-    fontWeight: "700",
-    fontSize: 12,
+    color: palette.muted,
+    fontWeight: "600",
+    fontSize: 12.5,
   },
   content: {
     flex: 1,
   },
   tabBarWrap: {
     backgroundColor: palette.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
   },
   tabItems: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    gap: 2,
   },
   tab: {
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 7,
-    paddingHorizontal: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 11,
     borderRadius: radius.md,
     gap: 3,
-    minWidth: 68,
+    minWidth: 66,
   },
   activeTab: {
     backgroundColor: palette.primarySoft,
@@ -498,19 +495,19 @@ const local = StyleSheet.create({
     position: "absolute",
     top: -2,
     right: -4,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: palette.danger,
   },
   tabText: {
     color: palette.muted,
-    fontSize: 11,
-    fontWeight: "600",
+    fontSize: 10.5,
+    fontWeight: "500",
   },
   activeTabText: {
     color: palette.primaryDark,
-    fontWeight: "700",
+    fontWeight: "600",
   },
   error: {
     color: palette.danger,

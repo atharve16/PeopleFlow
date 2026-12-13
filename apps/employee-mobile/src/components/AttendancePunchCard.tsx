@@ -10,7 +10,7 @@ import {
 import { useAttendancePunch } from "../hooks/use-attendance-punch";
 import { AlertIcon, CheckIcon, ClockIcon, PinIcon } from "../icons";
 import type { Attendance, AttendanceStatus, Holiday, Leave } from "../models";
-import { palette, radius, shadows, spacing } from "../theme";
+import { palette, radius, spacing } from "../theme";
 import { Badge, Button, Card, ErrorBanner, SkeletonBox } from "../ui";
 
 type Props = {
@@ -59,17 +59,17 @@ export function AttendancePunchCard({
 
   if (loading && !statusData) {
     return (
-      <Card elevated style={local.heroCard}>
+      <Card style={local.heroCard}>
         <SkeletonBox width="45%" height={14} />
-        <SkeletonBox width="70%" height={26} />
-        <SkeletonBox width="100%" height={48} borderRadius={radius.md} />
+        <SkeletonBox width="65%" height={24} />
+        <SkeletonBox width="100%" height={46} borderRadius={radius.md} />
       </Card>
     );
   }
 
   if (error && !statusData) {
     return (
-      <Card elevated style={local.heroCard}>
+      <Card style={local.heroCard}>
         <ErrorBanner
           message={`Attendance status unavailable: ${error}`}
           onRetry={onRetry}
@@ -123,11 +123,11 @@ export function AttendancePunchCard({
             : "Check In";
 
   return (
-    <Card elevated style={[local.heroCard, isActive && local.heroCardActive]}>
+    <Card style={local.heroCard}>
       {/* Top row: Date & Status Badge */}
       <View style={local.topRow}>
         <View style={local.dateColumn}>
-          <Text style={local.eyebrow}>TODAY&apos;S ATTENDANCE</Text>
+          <Text style={local.subLabel}>Today&apos;s attendance</Text>
           <Text style={local.dateText}>{clock.dateLabel}</Text>
         </View>
         <Badge label={statusBadge.label} tone={statusBadge.tone} dot={isActive} />
@@ -137,15 +137,12 @@ export function AttendancePunchCard({
       {isActive ? (
         <View style={local.metricsGrid}>
           <View style={local.metricCell}>
-            <View style={local.metricLabelRow}>
-              <ClockIcon size={13} color={palette.success} />
-              <Text style={local.metricLabel}>Checked In</Text>
-            </View>
+            <Text style={local.metricLabel}>Checked in</Text>
             <Text style={local.metricValue}>{checkedInAtDisplay}</Text>
           </View>
           <View style={local.metricDivider} />
           <View style={local.metricCell}>
-            <Text style={local.metricLabel}>Working Duration</Text>
+            <Text style={local.metricLabel}>Working duration</Text>
             <Text style={[local.metricValue, { color: palette.successText }]}>
               {summary ? summary.workedLabel.replace(" (active)", "") : formatDuration(0)}
             </Text>
@@ -154,12 +151,12 @@ export function AttendancePunchCard({
       ) : isCompletedToday && summary ? (
         <View style={local.metricsGrid}>
           <View style={local.metricCell}>
-            <Text style={local.metricLabel}>Check In</Text>
+            <Text style={local.metricLabel}>Check in</Text>
             <Text style={local.metricValue}>{summary.firstCheckIn}</Text>
           </View>
           <View style={local.metricDivider} />
           <View style={local.metricCell}>
-            <Text style={local.metricLabel}>Check Out</Text>
+            <Text style={local.metricLabel}>Check out</Text>
             <Text
               style={[
                 local.metricValue,
@@ -171,7 +168,7 @@ export function AttendancePunchCard({
           </View>
           <View style={local.metricDivider} />
           <View style={local.metricCell}>
-            <Text style={local.metricLabel}>Total Hours</Text>
+            <Text style={local.metricLabel}>Total hours</Text>
             <Text style={local.metricValue}>
               {hasMissedCheckout && (attendance?.totalWorkedMinutes ?? 0) <= 0
                 ? "—"
@@ -181,33 +178,32 @@ export function AttendancePunchCard({
         </View>
       ) : (
         <View style={local.clockRow}>
-          <View>
-            <Text style={local.clockValue}>{clock.timeLabel}</Text>
-            <Text style={local.clockHint}>
-              {todayHoliday
-                ? `Today is a company holiday (${todayHoliday.name}).`
-                : todayLeave
-                  ? `You have an approved ${todayLeave.leaveTypeName} today.`
-                  : "Ready to start your shift with office GPS verification."}
-            </Text>
-          </View>
+          <Text style={local.clockValue}>{clock.timeLabel}</Text>
+          <Text style={local.clockHint}>
+            {todayHoliday
+              ? `Company holiday: ${todayHoliday.name}.`
+              : todayLeave
+                ? `Approved ${todayLeave.leaveTypeName} scheduled today.`
+                : "Ready to start your shift with office GPS verification."}
+          </Text>
         </View>
       )}
 
-      {/* Office & Shift pills if available */}
+      {/* Compact Office & Shift metadata */}
       {(attendance?.officeSnapshot || attendance?.shiftSnapshot) && (
-        <View style={local.metaRow}>
+        <View style={local.metaLine}>
           {attendance.officeSnapshot?.name ? (
-            <View style={local.metaPill}>
-              <PinIcon size={12} color={palette.primary} />
+            <View style={local.metaItem}>
+              <PinIcon size={12} color={palette.muted} />
               <Text style={local.metaText}>{attendance.officeSnapshot.name}</Text>
             </View>
           ) : null}
           {attendance.shiftSnapshot?.shiftName ? (
-            <View style={local.metaPill}>
+            <View style={local.metaItem}>
               <ClockIcon size={12} color={palette.muted} />
               <Text style={local.metaText}>
-                {attendance.shiftSnapshot.shiftName} ({formatShiftTime(attendance.shiftSnapshot.startTime)} –{" "}
+                {attendance.shiftSnapshot.shiftName} (
+                {formatShiftTime(attendance.shiftSnapshot.startTime)} –{" "}
                 {formatShiftTime(attendance.shiftSnapshot.endTime)})
               </Text>
             </View>
@@ -226,24 +222,21 @@ export function AttendancePunchCard({
         style={local.ctaButton}
       />
 
-      <View style={local.geofenceNoteRow}>
-        <PinIcon size={12} color={palette.muted} />
-        <Text style={local.geofenceNote}>
-          Office geofence &amp; high-accuracy GPS verification required
-          {lastAccuracyMeters !== null ? ` · Last GPS ±${lastAccuracyMeters}m` : ""}
-        </Text>
-      </View>
+      <Text style={local.geofenceNote}>
+        Office geofence verification required
+        {lastAccuracyMeters !== null ? ` · Last GPS ±${lastAccuracyMeters}m` : ""}
+      </Text>
 
       {successMessage && (
         <View style={local.successBox} accessibilityLiveRegion="polite">
-          <CheckIcon size={15} color={palette.successText} />
+          <CheckIcon size={14} color={palette.successText} />
           <Text style={local.successText}>{successMessage}</Text>
         </View>
       )}
 
       {errorMessage && (
         <View style={local.errorBox} accessibilityRole="alert">
-          <AlertIcon size={16} color={palette.dangerText} />
+          <AlertIcon size={15} color={palette.dangerText} />
           <Text style={local.errorText}>{errorMessage}</Text>
         </View>
       )}
@@ -253,12 +246,7 @@ export function AttendancePunchCard({
 
 const local = StyleSheet.create({
   heroCard: {
-    borderColor: palette.primaryBorder,
-    backgroundColor: palette.surface,
     gap: spacing.md,
-  },
-  heroCardActive: {
-    borderColor: palette.successBorder,
   },
   topRow: {
     flexDirection: "row",
@@ -268,36 +256,37 @@ const local = StyleSheet.create({
   },
   dateColumn: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.7,
-    color: palette.primary,
+  subLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: palette.muted,
   },
   dateText: {
-    fontSize: 16,
-    fontWeight: "700",
+    fontSize: 15.5,
+    fontWeight: "600",
     color: palette.ink,
   },
   clockRow: {
     backgroundColor: palette.surfaceAlt,
     borderRadius: radius.md,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    gap: 3,
   },
   clockValue: {
-    fontSize: 28,
-    fontWeight: "800",
+    fontSize: 24,
+    fontWeight: "600",
     color: palette.ink,
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
+    fontVariant: ["tabular-nums"],
   },
   clockHint: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: palette.muted,
-    marginTop: 4,
     lineHeight: 18,
   },
   metricsGrid: {
@@ -305,83 +294,65 @@ const local = StyleSheet.create({
     alignItems: "center",
     backgroundColor: palette.surfaceAlt,
     borderRadius: radius.md,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
+    paddingVertical: 11,
+    paddingHorizontal: spacing.xs,
   },
   metricCell: {
     flex: 1,
     alignItems: "center",
-    gap: 3,
+    gap: 2,
     paddingHorizontal: 4,
   },
   metricDivider: {
-    width: 1,
-    height: 32,
-    backgroundColor: palette.border,
-  },
-  metricLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+    backgroundColor: palette.borderStrong,
   },
   metricLabel: {
-    fontSize: 11,
-    fontWeight: "600",
+    fontSize: 11.5,
+    fontWeight: "500",
     color: palette.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
   },
   metricValue: {
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: "600",
     color: palette.ink,
     textAlign: "center",
+    fontVariant: ["tabular-nums"],
   },
-  metaRow: {
+  metaLine: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    alignItems: "center",
+    gap: 12,
   },
-  metaPill: {
+  metaItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: palette.surfaceAlt,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
   },
   metaText: {
     fontSize: 12,
     color: palette.inkSecondary,
-    fontWeight: "600",
+    fontWeight: "500",
   },
   ctaButton: {
-    minHeight: 50,
+    minHeight: 46,
     borderRadius: radius.md,
-    ...shadows.card,
-  },
-  geofenceNoteRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
   },
   geofenceNote: {
-    flex: 1,
     fontSize: 12,
     color: palette.muted,
-    lineHeight: 17,
+    textAlign: "center",
   },
   successBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     backgroundColor: palette.successSoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.successBorder,
     borderRadius: radius.md,
     padding: spacing.md,
@@ -389,8 +360,8 @@ const local = StyleSheet.create({
   successText: {
     flex: 1,
     color: palette.successText,
-    fontSize: 13,
-    fontWeight: "600",
+    fontSize: 12.5,
+    fontWeight: "500",
     lineHeight: 18,
   },
   errorBox: {
@@ -398,7 +369,7 @@ const local = StyleSheet.create({
     alignItems: "flex-start",
     gap: 8,
     backgroundColor: palette.dangerSoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.dangerBorder,
     borderRadius: radius.md,
     padding: spacing.md,
@@ -406,7 +377,7 @@ const local = StyleSheet.create({
   errorText: {
     flex: 1,
     color: palette.dangerText,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: "500",
     lineHeight: 18,
   },

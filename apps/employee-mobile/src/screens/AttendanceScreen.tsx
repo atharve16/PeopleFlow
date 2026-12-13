@@ -75,7 +75,6 @@ export function AttendanceScreen() {
   const [selectedDay, setSelectedDay] = useState<CalendarDayCell | null>(null);
   const [showCorrectionForm, setShowCorrectionForm] = useState(false);
 
-  // Correction form state
   const [corrDate, setCorrDate] = useState(today);
   const [corrPunch, setCorrPunch] = useState<PunchType>("CHECK_OUT");
   const [corrInTime, setCorrInTime] = useState("");
@@ -93,7 +92,6 @@ export function AttendanceScreen() {
   const correctionsQuery = useMyAttendanceCorrections();
   const monthly = useMonthlyAttendanceData(calMonth.year, calMonth.monthIndex0);
 
-  // Also load current month if user navigated to another month, so Today's Overview always knows holidays/leaves
   const currentMonthRef = useMemo(() => {
     const d = new Date();
     return { year: d.getFullYear(), monthIndex0: d.getMonth() };
@@ -229,10 +227,10 @@ export function AttendanceScreen() {
   return (
     <Screen refreshing={isRefreshing} onRefresh={refreshAll}>
       {/* A. Today's Attendance Overview */}
-      <Card elevated>
+      <Card>
         <View style={local.overviewTop}>
           <View style={local.overviewDateCol}>
-            <Text style={local.eyebrow}>TODAY&apos;S OVERVIEW</Text>
+            <Text style={local.subLabel}>Today</Text>
             <Text style={local.overviewDate}>{formatCalendarDateWithWeekday(today)}</Text>
           </View>
           <Badge
@@ -244,8 +242,8 @@ export function AttendanceScreen() {
 
         {statusQuery.isLoading && todayQuery.isLoading ? (
           <View style={local.stackGap}>
-            <SkeletonBox height={18} width="80%" />
-            <SkeletonBox height={64} borderRadius={radius.md} />
+            <SkeletonBox height={16} width="75%" />
+            <SkeletonBox height={58} borderRadius={radius.md} />
           </View>
         ) : statusQuery.isError && !statusQuery.data ? (
           <ErrorBanner
@@ -258,12 +256,12 @@ export function AttendanceScreen() {
 
             <View style={local.overviewStats}>
               <View style={local.statCol}>
-                <Text style={local.statLabel}>Check In</Text>
+                <Text style={local.statLabel}>Check in</Text>
                 <Text style={local.statValue}>{overview.checkInDisplay}</Text>
               </View>
               <View style={local.statDivider} />
               <View style={local.statCol}>
-                <Text style={local.statLabel}>Check Out</Text>
+                <Text style={local.statLabel}>Check out</Text>
                 <Text
                   style={[
                     local.statValue,
@@ -275,7 +273,7 @@ export function AttendanceScreen() {
               </View>
               <View style={local.statDivider} />
               <View style={local.statCol}>
-                <Text style={local.statLabel}>Working Hours</Text>
+                <Text style={local.statLabel}>Hours</Text>
                 <Text style={local.statValue} numberOfLines={1}>
                   {overview.hasMissedCheckout &&
                   (overview.attendance?.totalWorkedMinutes ?? 0) <= 0
@@ -285,26 +283,24 @@ export function AttendanceScreen() {
               </View>
             </View>
 
-            <View style={local.metaRow}>
-              <View style={local.metaPill}>
-                <ClockIcon size={12} color={palette.primary} />
+            <View style={local.metaLine}>
+              <View style={local.metaItem}>
+                <ClockIcon size={12} color={palette.muted} />
                 <Text style={local.metaText}>{overview.sessionStateLabel}</Text>
               </View>
               {overview.officeName ? (
-                <View style={local.metaPill}>
+                <View style={local.metaItem}>
                   <PinIcon size={12} color={palette.muted} />
                   <Text style={local.metaText}>{overview.officeName}</Text>
                 </View>
               ) : null}
               {overview.shiftName ? (
-                <View style={local.metaPill}>
-                  <Text style={local.metaText}>
-                    {overview.shiftName}
-                    {overview.shiftHours
-                      ? ` (${formatShiftTime(overview.shiftHours.split(" – ")[0])} – ${formatShiftTime(overview.shiftHours.split(" – ")[1])})`
-                      : ""}
-                  </Text>
-                </View>
+                <Text style={local.metaText}>
+                  {overview.shiftName}
+                  {overview.shiftHours
+                    ? ` (${formatShiftTime(overview.shiftHours.split(" – ")[0])} – ${formatShiftTime(overview.shiftHours.split(" – ")[1])})`
+                    : ""}
+                </Text>
               ) : null}
             </View>
 
@@ -319,7 +315,7 @@ export function AttendanceScreen() {
 
             {successMessage && (
               <View style={local.successBox}>
-                <CheckIcon size={15} color={palette.successText} />
+                <CheckIcon size={14} color={palette.successText} />
                 <Text style={local.successText}>{successMessage}</Text>
               </View>
             )}
@@ -415,14 +411,14 @@ export function AttendanceScreen() {
           )}
 
           {correctionsQuery.isLoading ? (
-            <SkeletonBox height={44} />
+            <SkeletonBox height={40} />
           ) : correctionsQuery.isError ? (
             <ErrorBanner
               message={message(correctionsQuery.error)}
               onRetry={() => void correctionsQuery.refetch()}
             />
           ) : correctionsQuery.data?.length ? (
-            <View style={local.corrList}>
+            <View>
               {correctionsQuery.data.map((item, idx) => {
                 const isLast = idx === correctionsQuery.data.length - 1;
                 const badgeTone: BadgeTone =
@@ -481,7 +477,7 @@ export function AttendanceScreen() {
           ) : (
             <Empty
               message="No correction requests"
-              hint="Tap New request above if you missed a punch."
+              hint="Select New request above if you missed a punch."
             />
           )}
         </Card>
@@ -507,17 +503,16 @@ const local = StyleSheet.create({
   },
   overviewDateCol: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: palette.primary,
-    letterSpacing: 0.7,
+  subLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: palette.muted,
   },
   overviewDate: {
-    fontSize: 17,
-    fontWeight: "800",
+    fontSize: 16,
+    fontWeight: "600",
     color: palette.ink,
   },
   overviewDesc: {
@@ -529,55 +524,49 @@ const local = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: palette.surfaceAlt,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     borderRadius: radius.md,
-    paddingVertical: spacing.md,
+    paddingVertical: 11,
     paddingHorizontal: spacing.xs,
   },
   statCol: {
     flex: 1,
     alignItems: "center",
-    gap: 3,
+    gap: 2,
     paddingHorizontal: 4,
   },
   statDivider: {
-    width: 1,
-    height: 30,
-    backgroundColor: palette.border,
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+    backgroundColor: palette.borderStrong,
   },
   statLabel: {
-    fontSize: 10,
-    fontWeight: "700",
+    fontSize: 11.5,
+    fontWeight: "500",
     color: palette.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
   },
   statValue: {
-    fontSize: 14,
-    fontWeight: "800",
+    fontSize: 14.5,
+    fontWeight: "600",
     color: palette.ink,
     textAlign: "center",
+    fontVariant: ["tabular-nums"],
   },
-  metaRow: {
+  metaLine: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    alignItems: "center",
+    gap: 12,
   },
-  metaPill: {
+  metaItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: palette.surfaceAlt,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
   },
   metaText: {
     fontSize: 12,
-    fontWeight: "600",
+    fontWeight: "500",
     color: palette.inkSecondary,
   },
   stackGap: {
@@ -588,15 +577,15 @@ const local = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     backgroundColor: palette.successSoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.successBorder,
     borderRadius: radius.md,
     padding: spacing.md,
   },
   successText: {
     flex: 1,
-    fontSize: 13,
-    fontWeight: "600",
+    fontSize: 12.5,
+    fontWeight: "500",
     color: palette.successText,
   },
   errorBox: {
@@ -604,14 +593,14 @@ const local = StyleSheet.create({
     alignItems: "flex-start",
     gap: 8,
     backgroundColor: palette.dangerSoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.dangerBorder,
     borderRadius: radius.md,
     padding: spacing.md,
   },
   errorText: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 12.5,
     color: palette.dangerText,
     lineHeight: 18,
   },
@@ -619,17 +608,14 @@ const local = StyleSheet.create({
     gap: spacing.md,
     paddingTop: spacing.sm,
     paddingBottom: spacing.md,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-  },
-  corrList: {
-    gap: 0,
   },
   corrItem: {
-    paddingVertical: 11,
-    borderBottomWidth: 1,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-    gap: 4,
+    gap: 3,
   },
   corrItemLast: {
     borderBottomWidth: 0,
@@ -642,28 +628,28 @@ const local = StyleSheet.create({
     gap: 8,
   },
   corrDate: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     color: palette.ink,
     flex: 1,
   },
   corrMeta: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: palette.inkSecondary,
     lineHeight: 18,
   },
   corrAdmin: {
     fontSize: 12,
     color: palette.primaryDark,
-    fontWeight: "600",
+    fontWeight: "500",
   },
   cancelLinkBtn: {
     alignSelf: "flex-start",
-    paddingTop: 4,
+    paddingTop: 3,
   },
   cancelLinkText: {
-    fontSize: 13,
-    fontWeight: "700",
+    fontSize: 12.5,
+    fontWeight: "600",
     color: palette.danger,
   },
 });

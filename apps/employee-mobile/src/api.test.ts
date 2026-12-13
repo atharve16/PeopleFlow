@@ -108,10 +108,9 @@ describe("employee API client", () => {
     vi.unstubAllGlobals();
   });
 
-  it("removes a restored credential when the active employee account is rejected", async () => {
+  it("removes a stored credential when refresh rejects the employee session", async () => {
     store.set("peopleflow.employee.refresh", "refresh-old");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-new", refreshToken: "refresh-new" }))
-      .mockResolvedValueOnce(denied()));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(denied()));
     const api = await client();
     await expect(api.currentUser()).rejects.toMatchObject({ status: 401 });
     expect(store.size).toBe(0);

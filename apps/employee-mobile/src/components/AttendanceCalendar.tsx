@@ -102,7 +102,7 @@ export function AttendanceCalendar({
               onPress={onResetCurrentMonth}
               style={local.todayJump}
             >
-              <Text style={local.todayJumpText}>Current month</Text>
+              <Text style={local.todayJumpText}>Today</Text>
             </Pressable>
           )}
         </View>
@@ -113,7 +113,7 @@ export function AttendanceCalendar({
             onPress={onPrevMonth}
             style={({ pressed }) => [local.navBtn, pressed && local.pressed]}
           >
-            <ChevronIcon direction="left" size={16} color={palette.ink} />
+            <ChevronIcon direction="left" size={15} color={palette.ink} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -121,18 +121,21 @@ export function AttendanceCalendar({
             onPress={onNextMonth}
             style={({ pressed }) => [local.navBtn, pressed && local.pressed]}
           >
-            <ChevronIcon direction="right" size={16} color={palette.ink} />
+            <ChevronIcon direction="right" size={15} color={palette.ink} />
           </Pressable>
         </View>
       </View>
 
-      {/* Month Summary Strip */}
+      {/* Month Summary Bar */}
       {!loading && !errorMessage && (
-        <View style={local.summaryStrip}>
-          <SummaryPill count={summary.present} label="Present" tone="P" />
-          <SummaryPill count={summary.absent} label="Absent" tone="A" />
-          <SummaryPill count={summary.leaves} label="Leave" tone="L" />
-          <SummaryPill count={summary.holidays} label="Holiday" tone="H" />
+        <View style={local.summaryBar}>
+          <SummaryItem count={summary.present} label="Present" tone="P" />
+          <View style={local.summaryDivider} />
+          <SummaryItem count={summary.absent} label="Absent" tone="A" />
+          <View style={local.summaryDivider} />
+          <SummaryItem count={summary.leaves} label="Leave" tone="L" />
+          <View style={local.summaryDivider} />
+          <SummaryItem count={summary.holidays} label="Holiday" tone="H" />
         </View>
       )}
 
@@ -166,7 +169,7 @@ export function AttendanceCalendar({
           {Array.from({ length: 5 }).map((_, rowIdx) => (
             <View key={rowIdx} style={local.skeletonRow}>
               {Array.from({ length: 7 }).map((__, colIdx) => (
-                <SkeletonBox key={colIdx} height={48} width="12.5%" borderRadius={radius.sm} />
+                <SkeletonBox key={colIdx} height={44} width="12.5%" borderRadius={radius.sm} />
               ))}
             </View>
           ))}
@@ -197,8 +200,8 @@ export function AttendanceCalendar({
                       backgroundColor: statusStyle.bg,
                       borderColor: statusStyle.border,
                     },
+                    !showStatusPill && local.unmarkedTile,
                     cell.isToday && local.todayTile,
-                    isFutureUnmarked && local.futureTile,
                     pressed && cell.clickable && local.pressed,
                   ]}
                 >
@@ -224,9 +227,7 @@ export function AttendanceCalendar({
                       >
                         {cell.status}
                       </Text>
-                      {cell.hasMissedCheckout && (
-                        <View style={local.missedAlertDot} />
-                      )}
+                      {cell.hasMissedCheckout && <View style={local.missedAlertDot} />}
                     </View>
                   ) : (
                     <Text style={local.emptyCode}> </Text>
@@ -258,12 +259,12 @@ export function AttendanceCalendar({
           );
         })}
       </View>
-      <Text style={local.tapHint}>Tap any P, A, H, or L day to view attendance details.</Text>
+      <Text style={local.tapHint}>Select any P, A, H, or L day to view details.</Text>
     </Card>
   );
 }
 
-function SummaryPill({
+function SummaryItem({
   count,
   label,
   tone,
@@ -274,9 +275,12 @@ function SummaryPill({
 }) {
   const st = STATUS_STYLES[tone];
   return (
-    <View style={[local.summaryPill, { backgroundColor: st.bg, borderColor: st.border }]}>
-      <Text style={[local.summaryCount, { color: st.text }]}>{count}</Text>
-      <Text style={[local.summaryLabel, { color: st.text }]}>{label}</Text>
+    <View style={local.summaryItem}>
+      <View style={local.summaryCountRow}>
+        {st.dot ? <View style={[local.summaryDot, { backgroundColor: st.dot }]} /> : null}
+        <Text style={local.summaryCount}>{count}</Text>
+      </View>
+      <Text style={local.summaryLabel}>{label}</Text>
     </View>
   );
 }
@@ -296,32 +300,32 @@ const local = StyleSheet.create({
     gap: 8,
   },
   title: {
-    fontSize: 18,
-    fontWeight: "800",
+    fontSize: 16.5,
+    fontWeight: "600",
     color: palette.ink,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   todayJump: {
     backgroundColor: palette.primarySoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.primaryBorder,
-    borderRadius: radius.pill,
-    paddingHorizontal: 9,
+    borderRadius: radius.sm,
+    paddingHorizontal: 8,
     paddingVertical: 3,
   },
   todayJumpText: {
-    fontSize: 11,
-    fontWeight: "700",
+    fontSize: 11.5,
+    fontWeight: "600",
     color: palette.primaryDark,
   },
   navRow: {
     flexDirection: "row",
-    gap: 8,
+    gap: 6,
   },
   navBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm + 2,
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: palette.border,
     backgroundColor: palette.surfaceAlt,
@@ -329,28 +333,47 @@ const local = StyleSheet.create({
     justifyContent: "center",
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.72,
   },
-  summaryStrip: {
+  summaryBar: {
     flexDirection: "row",
-    gap: 6,
+    alignItems: "center",
+    backgroundColor: palette.surfaceAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    borderRadius: radius.md,
+    paddingVertical: 9,
   },
-  summaryPill: {
+  summaryItem: {
     flex: 1,
-    borderWidth: 1,
-    borderRadius: radius.sm + 2,
-    paddingVertical: 7,
-    paddingHorizontal: 4,
     alignItems: "center",
     gap: 1,
   },
+  summaryCountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  summaryDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   summaryCount: {
-    fontSize: 15,
-    fontWeight: "800",
+    fontSize: 14,
+    fontWeight: "600",
+    color: palette.ink,
+    fontVariant: ["tabular-nums"],
   },
   summaryLabel: {
-    fontSize: 10,
-    fontWeight: "700",
+    fontSize: 11,
+    fontWeight: "500",
+    color: palette.muted,
+  },
+  summaryDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 22,
+    backgroundColor: palette.borderStrong,
   },
   warningBox: {
     flexDirection: "row",
@@ -358,9 +381,9 @@ const local = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
     backgroundColor: palette.warningSoft,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.warningBorder,
-    borderRadius: radius.sm + 2,
+    borderRadius: radius.sm,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
@@ -372,7 +395,7 @@ const local = StyleSheet.create({
   },
   warningRetry: {
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "600",
     color: palette.primary,
   },
   weekHeader: {
@@ -386,10 +409,8 @@ const local = StyleSheet.create({
   },
   weekHeaderText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: "600",
     color: palette.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
   },
   sundayHeaderText: {
     color: palette.danger,
@@ -407,42 +428,43 @@ const local = StyleSheet.create({
   },
   cellSlot: {
     width: "14.285%",
-    padding: 2.5,
+    padding: 2,
   },
   dayTile: {
-    minHeight: 52,
-    borderRadius: radius.sm + 2,
-    borderWidth: 1,
+    minHeight: 46,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     backgroundColor: palette.surface,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 5,
-    gap: 2,
+    paddingVertical: 4,
+    gap: 1,
+  },
+  unmarkedTile: {
+    borderColor: "transparent",
+    backgroundColor: "transparent",
   },
   todayTile: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: palette.primary,
-  },
-  futureTile: {
-    backgroundColor: palette.surfaceAlt,
-    borderColor: "#EDF2F7",
   },
   dayNumber: {
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "500",
     color: palette.ink,
+    fontVariant: ["tabular-nums"],
   },
   sundayNumber: {
     color: palette.muted,
   },
   futureNumber: {
     color: palette.subtle,
-    fontWeight: "600",
+    fontWeight: "400",
   },
   todayNumber: {
     color: palette.primary,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   statusRow: {
     flexDirection: "row",
@@ -450,31 +472,30 @@ const local = StyleSheet.create({
     gap: 2,
   },
   statusCode: {
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.2,
-  },
-  sundayCode: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: "700",
   },
-  emptyCode: {
+  sundayCode: {
     fontSize: 12,
-    lineHeight: 15,
+    fontWeight: "600",
+  },
+  emptyCode: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   missedAlertDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 2.25,
     backgroundColor: palette.warning,
   },
   legend: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
     paddingTop: spacing.sm,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
   },
   legendItem: {
@@ -483,24 +504,24 @@ const local = StyleSheet.create({
     gap: 5,
   },
   legendChip: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1,
+    width: 20,
+    height: 20,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
   legendCode: {
-    fontSize: 11,
-    fontWeight: "800",
+    fontSize: 10.5,
+    fontWeight: "700",
   },
   legendLabel: {
     fontSize: 12,
     color: palette.inkSecondary,
-    fontWeight: "600",
+    fontWeight: "500",
   },
   tapHint: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: palette.muted,
   },
 });

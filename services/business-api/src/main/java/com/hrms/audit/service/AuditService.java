@@ -20,9 +20,19 @@ public class AuditService {
 
     public void record(AuthPrincipal actor, String action, String entityType, String entityId,
                        Map<String, Object> before, Map<String, Object> after, String reason) {
+        save(actor.userId(), actor.role().name(), action, entityType, entityId, before, after, reason);
+    }
+
+    public void recordSystem(String action, String entityType, String entityId,
+                             Map<String, Object> before, Map<String, Object> after, String reason) {
+        save("SYSTEM", "SYSTEM", action, entityType, entityId, before, after, reason);
+    }
+
+    private void save(String actorId, String actorRole, String action, String entityType, String entityId,
+                      Map<String, Object> before, Map<String, Object> after, String reason) {
         AuditLog log = new AuditLog();
-        log.setActorId(actor.userId());
-        log.setActorRole(actor.role().name());
+        log.setActorId(actorId);
+        log.setActorRole(actorRole);
         log.setAction(action);
         log.setEntityType(entityType);
         log.setEntityId(entityId);
