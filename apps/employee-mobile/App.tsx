@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -78,29 +78,42 @@ function DashboardValue<T>({ result, retry, children, empty }: { result: Section
 }
 
 function Home({ reload, open }: { reload: number; open: (tab: Tab) => void }) {
-  const state = useData(async () => {
+  // Attendance is the first thing employees need. Render it as soon as its one request
+  // completes; fetch the less urgent dashboard cards independently.
+  const attendance = useData(() => business<AttendanceStatus>("attendance/me/status"), [reload]);
+  const secondary = useData(async () => {
     const requests = await Promise.allSettled([
-      business<AttendanceStatus>("attendance/me/status"), business<Balance[]>("leaves/me/balance"),
+      business<Balance[]>("leaves/me/balance"),
       business<Page<Attendance>>("attendance/me/history?page=0&limit=3&sortBy=workDate&sortDirection=desc"),
-      business<Page<Leave>>("leaves/me?page=0&limit=3"), business<Holiday[]>("holidays/upcoming"),
-      business<{ unreadCount: number }>("notifications/unread-count"), business<PayrollPage>("payroll/me?page=0&limit=1"),
+      business<Page<Leave>>("leaves/me?page=0&limit=3"),
+      business<Holiday[]>("holidays/upcoming"),
+      business<{ unreadCount: number }>("notifications/unread-count"),
+      business<PayrollPage>("payroll/me?page=0&limit=1"),
     ] as const);
-    return { attendance: settledSection(requests[0]), balances: settledSection(requests[1]), history: settledSection(requests[2]),
-      leaves: settledSection(requests[3]), holidays: settledSection(requests[4]), unread: settledSection(requests[5]), payroll: settledSection(requests[6]) };
+    return {
+      balances: settledSection(requests[0]), history: settledSection(requests[1]),
+      leaves: settledSection(requests[2]), holidays: settledSection(requests[3]),
+      unread: settledSection(requests[4]), payroll: settledSection(requests[5]),
+    };
   }, [reload]);
-  const data = state.data;
-  return <Screen loading={state.pending} error={state.error} refreshing={state.pending} onRefresh={state.reload}>
+  const data = secondary.data;
+  return <Screen refreshing={attendance.pending || secondary.pending} onRefresh={() => { attendance.reload(); secondary.reload(); }}>
     <Text style={local.title}>Your workday</Text>
+    <Section title="Attendance" open={() => open("Attendance")}>
+      {attendance.pending && <Caption>Loading attendance status…</Caption>}
+      {attendance.error && <><Text accessibilityRole="alert" style={local.error}>{attendance.error}</Text><Button title="Retry attendance" secondary onPress={attendance.reload} /></>}
+      {attendance.data && <><Heading>{attendance.data.activeSession ? "Checked in" : "Checked out"}</Heading>{attendance.data.lastCheckInAt && <Line label="Last check-in" value={dateTime(attendance.data.lastCheckInAt)} />}</>}
+    </Section>
+    {!data && <Caption>{secondary.pending ? "Loading the rest of your dashboard…" : "Dashboard details are unavailable."}</Caption>}
     {data && <>
-      <Section title="Attendance" open={() => open("Attendance")}><DashboardValue result={data.attendance} retry={state.reload} empty="Attendance unavailable.">{(item) => <><Caption>{item.activeSession ? "Checked in" : "Checked out"}</Caption>{item.lastCheckInAt && <Line label="Last check-in" value={dateTime(item.lastCheckInAt)} />}</>}</DashboardValue></Section>
       <View style={local.row}>
-        <Card><DashboardValue result={data.balances} retry={state.reload} empty="No leave balance assigned.">{(items) => <><Heading>{items.reduce((sum, item) => sum + positiveInt(item.availableDays), 0)}</Heading><Caption>Leave days available</Caption></>}</DashboardValue></Card>
-        <Card><DashboardValue result={data.unread} retry={state.reload} empty="Unread count unavailable.">{(item) => <><Heading>{item.unreadCount}</Heading><Caption>Unread notifications</Caption></>}</DashboardValue></Card>
+        <Card><DashboardValue result={data.balances} retry={secondary.reload} empty="No leave balance assigned.">{(items) => <><Heading>{items.reduce((sum, item) => sum + positiveInt(item.availableDays), 0)}</Heading><Caption>Leave days available</Caption></>}</DashboardValue></Card>
+        <Card><DashboardValue result={data.unread} retry={secondary.reload} empty="Unread count unavailable.">{(item) => <><Heading>{item.unreadCount}</Heading><Caption>Unread notifications</Caption></>}</DashboardValue></Card>
       </View>
-      <Section title="Recent attendance" open={() => open("Attendance")}><DashboardValue result={data.history} retry={state.reload} empty="No attendance records yet.">{(page) => page.content.length ? page.content.map((item) => <Line key={item.id} label={item.workDate} value={item.attendanceStatus} />) : <Empty message="No attendance records yet." />}</DashboardValue></Section>
-      <Section title="Recent leave" open={() => open("Leave")}><DashboardValue result={data.leaves} retry={state.reload} empty="No leave requests yet.">{(page) => page.content.length ? page.content.map((item) => <Line key={item.id} label={`${item.leaveTypeName} · ${item.startDate}`} value={item.status} />) : <Empty message="No leave requests yet." />}</DashboardValue></Section>
-      <Section title="Upcoming holidays" open={() => open("Holidays")}><DashboardValue result={data.holidays} retry={state.reload} empty="No upcoming holidays.">{(items) => items.length ? items.slice(0, 3).map((item) => <Line key={item.id} label={item.date} value={item.name} />) : <Empty message="No upcoming holidays." />}</DashboardValue></Section>
-      <Section title="Latest payroll" open={() => open("Payroll")}><DashboardValue result={data.payroll} retry={state.reload} empty="No payroll records yet.">{(page) => page.items.length ? <Line label={`${page.items[0].payrollMonth}/${page.items[0].payrollYear}`} value={money(page.items[0].netSalary)} /> : <Empty message="No payroll records yet." />}</DashboardValue></Section>
+      <Section title="Recent attendance" open={() => open("Attendance")}><DashboardValue result={data.history} retry={secondary.reload} empty="No attendance records yet.">{(page) => page.content.length ? page.content.map((item) => <Line key={item.id} label={item.workDate} value={item.attendanceStatus} />) : <Empty message="No attendance records yet." />}</DashboardValue></Section>
+      <Section title="Recent leave" open={() => open("Leave")}><DashboardValue result={data.leaves} retry={secondary.reload} empty="No leave requests yet.">{(page) => page.content.length ? page.content.map((item) => <Line key={item.id} label={`${item.leaveTypeName} · ${item.startDate}`} value={item.status} />) : <Empty message="No leave requests yet." />}</DashboardValue></Section>
+      <Section title="Upcoming holidays" open={() => open("Holidays")}><DashboardValue result={data.holidays} retry={secondary.reload} empty="No upcoming holidays.">{(items) => items.length ? items.slice(0, 3).map((item) => <Line key={item.id} label={item.date} value={item.name} />) : <Empty message="No upcoming holidays." />}</DashboardValue></Section>
+      <Section title="Latest payroll" open={() => open("Payroll")}><DashboardValue result={data.payroll} retry={secondary.reload} empty="No payroll records yet.">{(page) => page.items.length ? <Line label={`${page.items[0].payrollMonth}/${page.items[0].payrollYear}`} value={money(page.items[0].netSalary)} /> : <Empty message="No payroll records yet." />}</DashboardValue></Section>
     </>}
   </Screen>;
 }
