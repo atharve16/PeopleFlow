@@ -35,6 +35,17 @@ describe("employee API client", () => {
     vi.unstubAllGlobals();
   });
 
+  it("uses the validated user returned by refresh without a second profile request", async () => {
+    store.set("peopleflow.employee.refresh", "refresh-old");
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-new", refreshToken: "refresh-new" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await client();
+    expect(await api.currentUser()).toEqual(user);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/auth/refresh");
+    vi.unstubAllGlobals();
+  });
+
   it("restores once across concurrent requests and rotates the refresh credential", async () => {
     store.set("peopleflow.employee.refresh", "refresh-old");
     const fetchMock = vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-new", refreshToken: "refresh-new" }))
