@@ -28,78 +28,290 @@ export async function forwardAdminRequest(request: NextRequest, path: string[]):
   return forwardRequest(request, path, allowedAdminRoute(request.method, path) ? "admin" : null);
 }
 
-async function forwardRequest(request: NextRequest, path: string[], application: "admin" | "employee" | null): Promise<NextResponse> {
+async function forwardRequest(
+  request: NextRequest,
+  path: string[],
+  application: "admin" | "employee" | null
+): Promise<NextResponse> {
+  const started = performance.now();
+  const candidate = request.headers.get("x-request-id");
+  const requestId =
+    candidate && validRequestId.test(candidate) ? candidate : randomUUID();
+
+  let authMs = 0;
+  let upstreamMs = 0;
+  let stage = "route";
+  let status = 500;
+
   try {
-    if (!application) throw new AuthFailure(404, "NOT_FOUND", "API route not found");
-    if ([...request.headers.keys()].some((key) => key.toLowerCase().startsWith("x-hrms-internal-"))) throw new AuthFailure(400, "INVALID_REQUEST", "Untrusted identity headers are not accepted");
+    if (!application) {
+      throw new AuthFailure(404, "NOT_FOUND", "API route not found");
+    }
+
+    if (
+      [...request.headers.keys()].some((key) =>
+        key.toLowerCase().startsWith("x-hrms-internal-")
+      )
+    ) {
+      throw new AuthFailure(
+        400,
+        "INVALID_REQUEST",
+        "Untrusted identity headers are not accepted"
+      );
+    }
+
     stage = "auth";
     const authStarted = performance.now();
+
     let userId: string;
+
     try {
       if (application === "admin") {
-        if (request.headers.has("authorization")) throw new AuthFailure(400, "INVALID_REQUEST", "Untrusted identity headers are not accepted");
-        if (request.method !== "GET" && request.method !== "HEAD") csrf(request);
+        if (request.headers.has("authorization")) {
+          throw new AuthFailure(
+            400,
+            "INVALID_REQUEST",
+            "Untrusted identity headers are not accepted"
+          );
+        }
+
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          csrf(request);
+        }
+
         const token = request.cookies.get(COOKIE_NAME)?.value;
-        if (!token) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+
+        if (!token) {
+          throw new AuthFailure(
+            401,
+            "UNAUTHORIZED",
+            "Authentication required"
+          );
+        }
+
         const session = await (await authService()).validate(token);
-        if (!session || session.user.role !== "ADMIN" || session.user.status !== "ACTIVE" || session.user.applicationType !== "admin" || !session.user.id) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+
+        if (
+          !session ||
+          session.user.role !== "ADMIN" ||
+          session.user.status !== "ACTIVE" ||
+          session.user.applicationType !== "admin" ||
+          !session.user.id
+        ) {
+          throw new AuthFailure(
+            401,
+            "UNAUTHORIZED",
+            "Authentication required"
+          );
+        }
+
         userId = session.user.id;
       } else {
         const authorization = request.headers.get("authorization");
-        if (request.cookies.has(COOKIE_NAME) || !authorization?.startsWith("Bearer ")) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
-        const sessionId = employeeSessionIdFromAccessToken(authorization.slice(7));
-        const session = sessionId ? await (await employeeAuthService()).validateSessionId(sessionId) : null;
-        if (!session || session.user.role !== "EMPLOYEE" || session.user.status !== "ACTIVE" || session.user.applicationType !== "employee" || !session.user.id) throw new AuthFailure(401, "UNAUTHORIZED", "Authentication required");
+
+        if (
+          request.cookies.has(COOKIE_NAME) ||
+          !authorization?.startsWith("Bearer ")
+        ) {
+          throw new AuthFailure(
+            401,
+            "UNAUTHORIZED",
+            "Authentication required"
+          );
+        }
+
+        const sessionId = employeeSessionIdFromAccessToken(
+          authorization.slice(7)
+        );
+
+        const session = sessionId
+          ? await (await employeeAuthService()).validateSessionId(sessionId)
+          : null;
+
+        if (
+          !session ||
+          session.user.role !== "EMPLOYEE" ||
+          session.user.status !== "ACTIVE" ||
+          session.user.applicationType !== "employee" ||
+          !session.user.id
+        ) {
+          throw new AuthFailure(
+            401,
+            "UNAUTHORIZED",
+            "Authentication required"
+          );
+        }
+
         userId = session.user.id;
       }
     } finally {
       authMs = performance.now() - authStarted;
     }
 
+    stage = "configuration";
+
     const secret = process.env.INTERNAL_API_SHARED_SECRET;
-    if (!secret || secret.length < 32) throw new Error("INTERNAL_API_SHARED_SECRET must contain at least 32 characters");
+
+    if (!secret || secret.length < 32) {
+      throw new Error(
+        "INTERNAL_API_SHARED_SECRET must contain at least 32 characters"
+      );
+    }
+
     const url = upstreamUrl(path, request.nextUrl.search);
     const headers = new Headers();
+
     for (const name of requestHeaders) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
+
     headers.set("X-Request-ID", requestId);
     headers.set("X-HRMS-Internal-Secret", secret);
     headers.set("X-HRMS-Internal-User-Id", userId);
     headers.set("X-HRMS-Internal-Application", application);
 
     stage = "body";
-    const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
-    if (body && body.byteLength > 10 * 1024 * 1024) throw new AuthFailure(413, "REQUEST_TOO_LARGE", "Request body is too large");
-    const upstream = await fetch(upstreamUrl(path, request.nextUrl.search), {
-      method: request.method, headers, body, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000),
+
+    const body =
+      request.method === "GET" || request.method === "HEAD"
+        ? undefined
+        : await request.arrayBuffer();
+
+    if (body && body.byteLength > 10 * 1024 * 1024) {
+      throw new AuthFailure(
+        413,
+        "REQUEST_TOO_LARGE",
+        "Request body is too large"
+      );
+    }
+
+    stage = "upstream";
+    const upstreamStarted = performance.now();
+
+    let upstream: Response;
+
+    try {
+      upstream = await fetch(url, {
+        method: request.method,
+        headers,
+        body,
+        cache: "no-store",
+        redirect: "manual",
+        signal: AbortSignal.timeout(30_000),
+      });
+    } finally {
+      upstreamMs = performance.now() - upstreamStarted;
+    }
+
+    status = upstream.status;
+
+    const forwarded = new Headers({
+      "Cache-Control": "no-store",
+      "X-Request-ID": requestId,
     });
-    const forwarded = new Headers({ "Cache-Control": "no-store" });
+
     for (const name of responseHeaders) {
       const value = upstream.headers.get(name);
       if (value) forwarded.set(name, value);
     }
-    // Preserve Java's status and bytes, including CSV/XLSX and non-JSON errors.
-    status = upstream.status;
-    forwarded.append("Server-Timing", `gateway;dur=${Math.round(performance.now() - started)}, auth;dur=${Math.round(authMs)}, upstream;dur=${Math.round(upstreamMs)}`);
-    return new NextResponse(upstream.status === 204 || upstream.status === 304 ? null : upstream.body, { status, headers: forwarded });
+
+    const totalMs = performance.now() - started;
+
+    forwarded.set(
+      "Server-Timing",
+      `auth;dur=${authMs.toFixed(1)}, upstream;dur=${upstreamMs.toFixed(1)}, total;dur=${totalMs.toFixed(1)}`
+    );
+
+    console.info(
+      JSON.stringify({
+        event: "gateway_request",
+        method: request.method,
+        route: businessRouteTemplate(request.method, path),
+        requestId,
+        status,
+        durationMs: Math.round(totalMs),
+        authMs: Math.round(authMs),
+        upstreamMs: Math.round(upstreamMs),
+      })
+    );
+
+    return new NextResponse(
+      upstream.status === 204 || upstream.status === 304
+        ? null
+        : upstream.body,
+      {
+        status: upstream.status,
+        headers: forwarded,
+      }
+    );
   } catch (error) {
     let result: NextResponse;
+
     if (error instanceof AuthFailure) {
       result = failure(request, error);
     } else {
-      const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-      const code = stage === "configuration" ? "UPSTREAM_CONFIGURATION_ERROR" : timeout ? "UPSTREAM_TIMEOUT" : "UPSTREAM_UNAVAILABLE";
+      const timeout =
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError");
+
+      const code =
+        stage === "configuration"
+          ? "UPSTREAM_CONFIGURATION_ERROR"
+          : timeout
+            ? "UPSTREAM_TIMEOUT"
+            : "UPSTREAM_UNAVAILABLE";
+
       const httpStatus = timeout ? 504 : 502;
-      result = response(request, httpStatus, timeout ? "Business API timed out" : "Business API is temporarily unavailable", { code, path: request.nextUrl.pathname, details: null });
-      console.error(JSON.stringify({ event: "gateway_failure", method: request.method, route: businessRouteTemplate(request.method, path), requestId, stage, code, errorType: error instanceof Error ? error.name : "unknown" }));
+
+      result = response(
+        request,
+        httpStatus,
+        timeout
+          ? "Business API timed out"
+          : "Business API is temporarily unavailable",
+        {
+          code,
+          path: request.nextUrl.pathname,
+          details: null,
+        }
+      );
+
+      console.error(
+        JSON.stringify({
+          event: "gateway_failure",
+          method: request.method,
+          route: businessRouteTemplate(request.method, path),
+          requestId,
+          stage,
+          code,
+          errorType:
+            error instanceof Error ? error.name : "unknown",
+        })
+      );
     }
+
     status = result.status;
     result.headers.set("X-Request-ID", requestId);
-    result.headers.set("Server-Timing", `gateway;dur=${Math.round(performance.now() - started)}, auth;dur=${Math.round(authMs)}, upstream;dur=${Math.round(upstreamMs)}`);
+    result.headers.set(
+      "Server-Timing",
+      `gateway;dur=${Math.round(performance.now() - started)}, auth;dur=${Math.round(authMs)}, upstream;dur=${Math.round(upstreamMs)}`
+    );
+
     return result;
   } finally {
-    console.info(JSON.stringify({ event: "gateway_request", method: request.method, route: businessRouteTemplate(request.method, path), requestId, status, durationMs: Math.round(performance.now() - started), authMs: Math.round(authMs), upstreamMs: Math.round(upstreamMs) }));
+    console.info(
+      JSON.stringify({
+        event: "gateway_request",
+        method: request.method,
+        route: businessRouteTemplate(request.method, path),
+        requestId,
+        status,
+        durationMs: Math.round(performance.now() - started),
+        authMs: Math.round(authMs),
+        upstreamMs: Math.round(upstreamMs),
+      })
+    );
   }
 }
+
