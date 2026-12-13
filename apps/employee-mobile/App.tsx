@@ -105,15 +105,111 @@ function Home({ reload, open }: { reload: number; open: (tab: Tab) => void }) {
   </Screen>;
 }
 function AttendanceScreen({ reload, selectedDate, onSelectDate }: { reload: number; selectedDate: string | null; onSelectDate: (date: string | null) => void }) {
-  const [page, setPage] = useState(0); const [busy, setBusy] = useState(false); const [date, setDate] = useState(today()); const [punch, setPunch] = useState<PunchType>("CHECK_IN"); const [inTime, setInTime] = useState(""); const [outTime, setOutTime] = useState(""); const [reason, setReason] = useState("");
-  const state = useData(async () => { const [status, history, corrections] = await Promise.all([business<AttendanceStatus>("attendance/me/status"), business<Page<Attendance>>(`attendance/me/history?page=${page}&limit=15&sortBy=workDate&sortDirection=desc`), business<Correction[]>("attendance/correction-requests/my")]); return { status, history, corrections }; }, [reload, page]);
-  const action = async (checkIn: boolean) => { setBusy(true); try { const services = await Location.hasServicesEnabledAsync(); if (!services) throw new Error("Turn on device location to record attendance."); const permission = await Location.requestForegroundPermissionsAsync(); if (permission.status !== "granted") throw new Error("Location permission is required for attendance. Enable precise location in Android settings and try again."); const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }); const result = await business<Attendance>(checkIn ? "attendance/check-in" : "attendance/check-out", "POST", gpsRequest(position.coords)); state.reload(); Alert.alert(checkIn ? "Checked in" : "Checked out", `Office geofence verified. ${result.officeSnapshot?.name || "Attendance recorded"}.`); } catch (cause) { Alert.alert("Attendance", attendanceError(cause)); } finally { setBusy(false); } };
-  const submitCorrection = async () => { const input = { attendanceDate: date, missingPunch: punch, requestedCheckInTime: inTime, requestedCheckOutTime: outTime, reason }; const invalid = validateCorrection(input); if (invalid) { Alert.alert("Correction", invalid); return; } setBusy(true); try { await business("attendance/correction-requests", "POST", { attendanceDate: date, missingPunch: punch, reason: reason.trim(), ...(punch !== "CHECK_OUT" ? { requestedCheckInTime: inTime } : {}), ...(punch !== "CHECK_IN" ? { requestedCheckOutTime: outTime } : {}) }); setReason(""); state.reload(); Alert.alert("Correction requested", "HR can now review your request."); } catch (cause) { Alert.alert("Correction", message(cause)); } finally { setBusy(false); } };
-  const data = state.data;
-  if (selectedDate) return <AttendanceDetail date={selectedDate} onBack={() => onSelectDate(null)} />;
-  return <Screen loading={state.pending} error={state.error} refreshing={state.pending} onRefresh={state.reload}><Section title="Today"><Heading>{data?.status.activeSession ? "Checked in" : "Checked out"}</Heading>{data?.status.lastCheckInAt && <Line label="Last check-in" value={dateTime(data.status.lastCheckInAt)} />}{data?.status.attendance?.officeSnapshot && <Line label="Office" value={data.status.attendance.officeSnapshot.name} />}{data?.status.attendance?.shiftSnapshot && <Line label="Shift" value={data.status.attendance.shiftSnapshot.shiftName} />}<Button title={busy ? "Getting precise location…" : data?.status.activeSession ? "Check out" : "Check in"} disabled={busy || !data} onPress={() => void action(!data?.status.activeSession)} /><Caption>PeopleFlow checks your GPS accuracy and assigned office geofence before recording attendance.</Caption></Section><Section title="Attendance history">{data?.history && data.history.content.length > 0 ? data.history.content.map((item) => <Pressable accessibilityRole="button" accessibilityLabel={`View attendance for ${item.workDate}`} key={item.id} onPress={() => onSelectDate(item.workDate)}><Item><Heading>{item.workDate} · {item.attendanceStatus}</Heading><Caption>{Math.round(positiveInt(item.totalWorkedMinutes) / 6) / 10} worked hours · {item.sessions.length} session(s)</Caption>{item.shiftSnapshot && <Caption>{item.shiftSnapshot.shiftName}</Caption>}{item.sessions.map((session) => <Line key={session.sessionId} label={dateTime(session.checkInAt)} value={session.checkOutAt ? dateTime(session.checkOutAt) : "Active"} />)}</Item></Pressable>) : <Empty message="No attendance records yet." />}{data?.history && <Paging page={page} last={data.history.last} onPage={setPage} />}</Section><Section title="Request attendance correction"><DateField label="Attendance date" value={date} onChange={setDate} maximumDate={new Date()} /><Choices label="Missing punch" options={PUNCH_TYPES} value={punch} onChange={setPunch} name={(value) => value.replaceAll("_", " ")} />{punch !== "CHECK_OUT" && <TimeField label="Requested check-in time" value={inTime} onChange={setInTime} />}{punch !== "CHECK_IN" && <TimeField label="Requested check-out time" value={outTime} onChange={setOutTime} />}<TextField label="Reason" value={reason} onChangeText={setReason} multiline maxLength={1000} /><Button title="Submit correction" disabled={busy} onPress={() => void submitCorrection()} /></Section><Section title="Correction requests">{data?.corrections.length ? data.corrections.map((item) => <Item key={item.id}><Heading>{item.attendanceDate} · {item.status}</Heading><Caption>{item.missingPunch.replaceAll("_", " ")} · {item.reason}</Caption>{item.adminResponse && <Caption>HR response: {item.adminResponse}</Caption>}{item.status === "PENDING" && <Button title="Cancel request" secondary disabled={busy} onPress={() => Alert.alert("Cancel correction?", "This request will be cancelled.", [{ text: "Keep" }, { text: "Cancel", style: "destructive", onPress: () => { setBusy(true); void business(`attendance/correction-requests/${item.id}/cancel`, "POST").then(state.reload).catch((cause) => Alert.alert("Correction", message(cause))).finally(() => setBusy(false)); } }])} />}</Item>) : <Empty message="No correction requests." />}</Section></Screen>;
-}
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [date, setDate] = useState(today());
+  const [punch, setPunch] = useState<PunchType>("CHECK_IN");
+  const [inTime, setInTime] = useState("");
+  const [outTime, setOutTime] = useState("");
+  const [reason, setReason] = useState("");
 
+  // Attendance status is the critical path: don't make the punch button wait for history
+  // and correction requests to finish loading.
+  const statusState = useData(() => business<AttendanceStatus>("attendance/me/status"), [reload]);
+  const detailsState = useData(async () => {
+    const [history, corrections] = await Promise.all([
+      business<Page<Attendance>>(`attendance/me/history?page=${page}&limit=15&sortBy=workDate&sortDirection=desc`),
+      business<Correction[]>("attendance/correction-requests/my"),
+    ]);
+    return { history, corrections };
+  }, [reload, page]);
+
+  const action = async (checkIn: boolean) => {
+    setBusy(true);
+    try {
+      const services = await Location.hasServicesEnabledAsync();
+      if (!services) throw new Error("Turn on device location to record attendance.");
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") throw new Error("Location permission is required for attendance. Enable precise location in Android settings and try again.");
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const result = await business<Attendance>(checkIn ? "attendance/check-in" : "attendance/check-out", "POST", gpsRequest(position.coords));
+      statusState.reload();
+      detailsState.reload();
+      Alert.alert(checkIn ? "Checked in" : "Checked out", `Office geofence verified. ${result.officeSnapshot?.name || "Attendance recorded"}.`);
+    } catch (cause) {
+      Alert.alert("Attendance", attendanceError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitCorrection = async () => {
+    const input = { attendanceDate: date, missingPunch: punch, requestedCheckInTime: inTime, requestedCheckOutTime: outTime, reason };
+    const invalid = validateCorrection(input);
+    if (invalid) { Alert.alert("Correction", invalid); return; }
+    setBusy(true);
+    try {
+      await business("attendance/correction-requests", "POST", {
+        attendanceDate: date, missingPunch: punch, reason: reason.trim(),
+        ...(punch !== "CHECK_OUT" ? { requestedCheckInTime: inTime } : {}),
+        ...(punch !== "CHECK_IN" ? { requestedCheckOutTime: outTime } : {}),
+      });
+      setReason("");
+      detailsState.reload();
+      Alert.alert("Correction requested", "HR can now review your request.");
+    } catch (cause) {
+      Alert.alert("Correction", message(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const status = statusState.data;
+  const details = detailsState.data;
+  if (selectedDate) return <AttendanceDetail date={selectedDate} onBack={() => onSelectDate(null)} />;
+
+  return <Screen refreshing={statusState.pending || detailsState.pending} onRefresh={() => { statusState.reload(); detailsState.reload(); }}>
+    <Section title="Today">
+      {statusState.pending && <Caption>Loading attendance status…</Caption>}
+      {statusState.error && <><Text accessibilityRole="alert" style={local.error}>{statusState.error}</Text><Button title="Retry status" secondary onPress={statusState.reload} /></>}
+      {status && <>
+        <Heading>{status.activeSession ? "Checked in" : "Checked out"}</Heading>
+        {status.lastCheckInAt && <Line label="Last check-in" value={dateTime(status.lastCheckInAt)} />}
+        {status.attendance?.officeSnapshot && <Line label="Office" value={status.attendance.officeSnapshot.name} />}
+        {status.attendance?.shiftSnapshot && <Line label="Shift" value={status.attendance.shiftSnapshot.shiftName} />}
+        <Button title={busy ? "Getting precise location…" : status.activeSession ? "Check out" : "Check in"} disabled={busy} onPress={() => void action(!status.activeSession)} />
+        <Caption>PeopleFlow checks your GPS accuracy and assigned office geofence before recording attendance.</Caption>
+      </>}
+    </Section>
+    <Section title="Attendance history">
+      {detailsState.pending && <Caption>Loading history…</Caption>}
+      {detailsState.error && <><Text accessibilityRole="alert" style={local.error}>{detailsState.error}</Text><Button title="Retry history" secondary onPress={detailsState.reload} /></>}
+      {details && (details.history.content.length > 0 ? details.history.content.map((item) => <Pressable accessibilityRole="button" accessibilityLabel={`View attendance for ${item.workDate}`} key={item.id} onPress={() => onSelectDate(item.workDate)}><Item><Heading>{item.workDate} · {item.attendanceStatus}</Heading><Caption>{Math.round(positiveInt(item.totalWorkedMinutes) / 6) / 10} worked hours · {item.sessions.length} session(s)</Caption>{item.shiftSnapshot && <Caption>{item.shiftSnapshot.shiftName}</Caption>}{item.sessions.map((session) => <Line key={session.sessionId} label={dateTime(session.checkInAt)} value={session.checkOutAt ? dateTime(session.checkOutAt) : "Active"} />)}</Item></Pressable>) : <Empty message="No attendance records yet." />)}
+      {details && <Paging page={page} last={details.history.last} onPage={setPage} />}
+    </Section>
+    <Section title="Request attendance correction">
+      <DateField label="Attendance date" value={date} onChange={setDate} maximumDate={new Date()} />
+      <Choices label="Missing punch" options={PUNCH_TYPES} value={punch} onChange={setPunch} name={(value) => value.replaceAll("_", " ")} />
+      {punch !== "CHECK_OUT" && <TimeField label="Requested check-in time" value={inTime} onChange={setInTime} />}
+      {punch !== "CHECK_IN" && <TimeField label="Requested check-out time" value={outTime} onChange={setOutTime} />}
+      <TextField label="Reason" value={reason} onChangeText={setReason} multiline maxLength={1000} />
+      <Button title="Submit correction" disabled={busy} onPress={() => void submitCorrection()} />
+    </Section>
+    <Section title="Correction requests">
+      {detailsState.pending && <Caption>Loading correction requests…</Caption>}
+      {detailsState.error && <Text accessibilityRole="alert" style={local.error}>{detailsState.error}</Text>}
+      {details?.corrections.length ? details.corrections.map((item) => <Item key={item.id}>
+        <Heading>{item.attendanceDate} · {item.status}</Heading>
+        <Caption>{item.missingPunch.replaceAll("_", " ")} · {item.reason}</Caption>
+        {item.adminResponse && <Caption>HR response: {item.adminResponse}</Caption>}
+        {item.status === "PENDING" && <Button title="Cancel request" secondary disabled={busy} onPress={() => Alert.alert("Cancel correction?", "This request will be cancelled.", [{ text: "Keep" }, { text: "Cancel", style: "destructive", onPress: () => {
+          setBusy(true);
+          void business(`attendance/correction-requests/${item.id}/cancel`, "POST").then(detailsState.reload).catch((cause) => Alert.alert("Correction", message(cause))).finally(() => setBusy(false));
+        } }])} />}
+      </Item>) : details && <Empty message="No correction requests." />}
+    </Section>
+  </Screen>;
+}
 function AttendanceDetail({ date, onBack }: { date: string; onBack: () => void }) {
   const state = useData(() => business<Attendance | null>(`attendance/me?date=${date}`), [date]);
   const detail = state.data ? attendanceDayDetails(state.data) : null;
