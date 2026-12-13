@@ -4,6 +4,7 @@ import { ApiError } from "./errors";
 const STORAGE_KEY = "peopleflow.employee.refresh";
 const configuredOrigin = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/, "");
 let accessToken: string | null = null;
+let restoredUser: EmployeeUser | null = null;
 let refreshInFlight: Promise<boolean> | null = null;
 let sessionExpired: (() => void) | null = null;
 
@@ -58,10 +59,12 @@ async function saveCredentials(credentials: Credentials): Promise<void> {
   }
   await SecureStore.setItemAsync(STORAGE_KEY, credentials.refreshToken);
   accessToken = credentials.accessToken;
+  restoredUser = credentials.user;
 }
 
 export async function clearCredentials(): Promise<void> {
   accessToken = null;
+  restoredUser = null;
   await SecureStore.deleteItemAsync(STORAGE_KEY);
 }
 
@@ -95,6 +98,9 @@ export async function refresh(): Promise<boolean> {
 }
 
 export async function currentUser(): Promise<EmployeeUser> {
+  // A successful OTP or refresh response already contains the user validated by the server.
+  // Reuse it instead of making a second serial /api/auth/me round trip on app launch.
+  if (restoredUser) return restoredUser;
   if (!accessToken && !(await refresh())) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
   let user: EmployeeUser;
   try { user = await request<EmployeeUser>("/api/auth/me", { headers: { Authorization: `Bearer ${accessToken}` } }); }

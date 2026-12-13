@@ -29,13 +29,6 @@ export async function forwardAdminRequest(request: NextRequest, path: string[]):
 }
 
 async function forwardRequest(request: NextRequest, path: string[], application: "admin" | "employee" | null): Promise<NextResponse> {
-  const started = performance.now();
-  const candidate = request.headers.get("x-request-id");
-  const requestId = candidate && validRequestId.test(candidate) ? candidate : randomUUID();
-  let authMs = 0;
-  let upstreamMs = 0;
-  let stage = "route";
-  let status = 500;
   try {
     if (!application) throw new AuthFailure(404, "NOT_FOUND", "API route not found");
     if ([...request.headers.keys()].some((key) => key.toLowerCase().startsWith("x-hrms-internal-"))) throw new AuthFailure(400, "INVALID_REQUEST", "Untrusted identity headers are not accepted");
@@ -63,7 +56,6 @@ async function forwardRequest(request: NextRequest, path: string[], application:
       authMs = performance.now() - authStarted;
     }
 
-    stage = "configuration";
     const secret = process.env.INTERNAL_API_SHARED_SECRET;
     if (!secret || secret.length < 32) throw new Error("INTERNAL_API_SHARED_SECRET must contain at least 32 characters");
     const url = upstreamUrl(path, request.nextUrl.search);
@@ -80,17 +72,10 @@ async function forwardRequest(request: NextRequest, path: string[], application:
     stage = "body";
     const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
     if (body && body.byteLength > 10 * 1024 * 1024) throw new AuthFailure(413, "REQUEST_TOO_LARGE", "Request body is too large");
-    stage = "upstream";
-    const upstreamStarted = performance.now();
-    let upstream: Response;
-    try {
-      upstream = await fetch(url, {
-        method: request.method, headers, body, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000),
-      });
-    } finally {
-      upstreamMs = performance.now() - upstreamStarted;
-    }
-    const forwarded = new Headers({ "Cache-Control": "no-store", "X-Request-ID": requestId });
+    const upstream = await fetch(upstreamUrl(path, request.nextUrl.search), {
+      method: request.method, headers, body, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000),
+    });
+    const forwarded = new Headers({ "Cache-Control": "no-store" });
     for (const name of responseHeaders) {
       const value = upstream.headers.get(name);
       if (value) forwarded.set(name, value);

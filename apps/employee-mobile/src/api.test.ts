@@ -20,8 +20,7 @@ beforeEach(() => {
 describe("employee API client", () => {
   it("requests employee OTP and stores only the rotating refresh credential", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(ok({ expiresInSeconds: 300 }))
-      .mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))
-      .mockResolvedValueOnce(ok(user));
+      .mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }));
     vi.stubGlobal("fetch", fetchMock);
     const api = await client();
     await api.requestOtp(user.email);
@@ -31,7 +30,18 @@ describe("employee API client", () => {
     expect((await api.currentUser()).id).toBe(user.id);
     expect(fetchMock.mock.calls[0][0]).toBe("https://peopleflow.example.test/api/auth/request-otp");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ applicationType: "employee", email: user.email });
-    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe("Bearer access-1");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it("uses the validated user returned by refresh without a second profile request", async () => {
+    store.set("peopleflow.employee.refresh", "refresh-old");
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-new", refreshToken: "refresh-new" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await client();
+    expect(await api.currentUser()).toEqual(user);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/auth/refresh");
     vi.unstubAllGlobals();
   });
 
