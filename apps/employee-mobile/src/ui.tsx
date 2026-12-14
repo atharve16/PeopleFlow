@@ -14,7 +14,6 @@ import {
 } from "react-native";
 import { palette, radius, shadows, spacing, toneColors, type BadgeTone } from "./theme";
 import { isoDate, isoTime } from "./validation";
-import { correctionPickerValue } from "./correction-time";
 
 export const colors = {
   ink: palette.ink,
@@ -306,8 +305,9 @@ export function TimeField({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const [visible, setVisible] = useState(false);
-  const selected = correctionPickerValue(value);
+  // Keep correction times as explicit user-entered HH:mm text. The Android
+  // native time picker can emit a device-clock value while opening/dismissing,
+  // which must never be allowed to overwrite a correction request.
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -320,21 +320,10 @@ export function TimeField({
         placeholderTextColor={palette.subtle}
         keyboardType="numbers-and-punctuation"
         maxLength={5}
+        autoCorrect={false}
+        autoCapitalize="none"
       />
-      {selected && <Pressable accessibilityRole="button" accessibilityLabel={`Adjust ${label}`} onPress={() => setVisible(true)}>
-        <Text style={styles.value}>Adjust with time picker</Text>
-      </Pressable>}
-      {visible && selected && (
-        <DateTimePicker
-          value={selected}
-          mode="time"
-          is24Hour
-          onChange={(event, date) => {
-            setVisible(false);
-            if (event.type === "set" && date) onChange(isoTime(date));
-          }}
-        />
-      )}
+      <Text style={styles.caption}>Enter the time manually in 24-hour format (HH:mm).</Text>
     </View>
   );
 }
