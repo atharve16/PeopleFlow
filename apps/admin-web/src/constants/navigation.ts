@@ -33,8 +33,8 @@ export const adminNavigation: NavigationSection[] = [
         icon: Clock3,
         children: [
           { label: "Attendance", href: "/admin/attendance", icon: ClipboardList },
-          { label: "Daily hours report", href: "/admin/attendance/reports/daily-hours", icon: CalendarClock },
-          { label: "Daily attendance status", href: "/admin/attendance/reports/daily-status", icon: ClipboardList },
+          { label: "Monthly reports", href: "/admin/attendance/reports/monthly", icon: CalendarDays },
+          { label: "Working hours", href: "/admin/attendance/reports/working-hours", icon: CalendarClock },
           { label: "Correction requests", href: "/admin/attendance/correction-requests", icon: ClipboardList },
         ],
       },

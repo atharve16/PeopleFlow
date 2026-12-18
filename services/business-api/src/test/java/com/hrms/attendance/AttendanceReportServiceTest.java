@@ -172,6 +172,60 @@ class AttendanceReportServiceTest {
         assertThat(row.halfDays()).isEqualTo(1);
     }
 
+    @Test
+    void monthlyReportReturnsEveryDateForShortLeapAndLongMonths() {
+        for (String month : List.of("2025-02", "2024-02", "2026-04", "2026-01")) {
+            YearMonth yearMonth = YearMonth.parse(month);
+            LocalDate from = yearMonth.atDay(1);
+            LocalDate to = yearMonth.atEndOfMonth();
+            when(employees.findEmployedOnOrBefore(to)).thenReturn(List.of());
+            when(assignments.findOverlappingPeriod(from, to)).thenReturn(List.of());
+            when(attendance.findByWorkDateBetween(from, to)).thenReturn(List.of());
+            when(leaves.findApprovedOverlappingPeriod(from, to)).thenReturn(List.of());
+            when(holidays.findByDateBetweenAndActiveTrueOrderByDateAsc(from, to)).thenReturn(List.of());
+            when(time.now()).thenReturn(Instant.parse("2026-12-01T00:00:00Z"));
+            when(time.companyDate()).thenReturn(LocalDate.of(2026, 12, 1));
+
+            AttendanceMonthlyReportResponse response = service.monthly(month, null, null);
+            assertThat(response.dates()).hasSize(yearMonth.lengthOfMonth());
+            assertThat(response.dates().getFirst()).isEqualTo(from);
+            assertThat(response.dates().getLast()).isEqualTo(to);
+            assertThat(response.summary().employeeCount()).isZero();
+        }
+    }
+
+    @Test
+    void monthlyReportFiltersDepartmentAndCodeAndKeepsUnassignedDaysOutOfAbsences() {
+        Employee matching = new Employee();
+        matching.setId("matching");
+        matching.setEmployeeCode("ENG-001");
+        matching.setFirstName("Asha");
+        matching.setDepartmentId("engineering");
+        matching.setJoiningDate(LocalDate.of(2026, 11, 1));
+        Employee otherDepartment = new Employee();
+        otherDepartment.setId("other");
+        otherDepartment.setEmployeeCode("ENG-002");
+        otherDepartment.setDepartmentId("sales");
+        when(employees.findEmployedOnOrBefore(LocalDate.of(2026, 11, 30)))
+                .thenReturn(List.of(matching, otherDepartment));
+        when(assignments.findOverlappingPeriod(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+                .thenReturn(List.of());
+        when(attendance.findByWorkDateBetween(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+                .thenReturn(List.of());
+        when(leaves.findApprovedOverlappingPeriod(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+                .thenReturn(List.of());
+        when(holidays.findByDateBetweenAndActiveTrueOrderByDateAsc(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+                .thenReturn(List.of());
+        when(time.now()).thenReturn(Instant.parse("2026-12-01T00:00:00Z"));
+        when(time.companyDate()).thenReturn(LocalDate.of(2026, 12, 1));
+
+        AttendanceMonthlyReportResponse response = service.monthly("2026-11", "engineering", "eng-001");
+        assertThat(response.employees()).hasSize(1);
+        assertThat(response.employees().getFirst().employeeCode()).isEqualTo("ENG-001");
+        assertThat(response.employees().getFirst().days().values()).allMatch(day -> day.status().equals("UNASSIGNED"));
+        assertThat(response.summary().absentDays()).isZero();
+    }
+
     private AttendanceRecord record(String employeeId, LocalDate date, long workedMinutes) {
         AttendanceRecord record = new AttendanceRecord();
         record.setEmployeeId(employeeId);
