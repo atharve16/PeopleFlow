@@ -51,12 +51,6 @@ function minutes(value: number) {
   return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
 
-function time(value?: string | null) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit" }).format(date);
-}
-
 function csvCell(value: string | number) {
   return `"${String(value).replaceAll('"', '""')}"`;
 }
@@ -79,7 +73,7 @@ export function DailyAttendanceReport({ kind }: Props) {
       toDate: applied.date,
       page: String(page),
       limit: "100",
-      sortBy: "employeeCode",
+      sortBy: "workDate",
       sortDirection: "asc",
     });
     if (applied.employeeCode) params.set("employeeCode", applied.employeeCode);
