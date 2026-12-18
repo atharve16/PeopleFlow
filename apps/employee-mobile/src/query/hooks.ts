@@ -47,7 +47,8 @@ export function useMyAttendanceStatus(enabled = true) {
   return useQuery({
     queryKey: attendanceKeys.myStatus(),
     queryFn: () => business<AttendanceStatus>("attendance/me/status"),
-    refetchInterval: 60_000,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
     enabled,
   });
 }
@@ -72,6 +73,7 @@ export function useMyAttendanceHistory(params: AttendanceHistoryQueryParams = {}
   return useQuery({
     queryKey: attendanceKeys.myHistory(params),
     queryFn: () => business<Page<Attendance>>(`attendance/me/history?${queryParams.toString()}`),
+    staleTime: 60_000,
     enabled,
   });
 }
@@ -92,7 +94,7 @@ export function useMonthlyAttendanceData(year: number, monthIndex0: number, enab
   const holidaysQuery = useQuery({
     queryKey: holidayKeys.list(monthKey),
     queryFn: () => business<Holiday[]>(`holidays?fromDate=${fromDate}&toDate=${toDate}`),
-    staleTime: 5 * 60_000,
+    staleTime: 15 * 60_000,
     enabled,
   });
 
@@ -185,6 +187,7 @@ export function useLeaveBalances(enabled = true) {
   return useQuery({
     queryKey: leaveKeys.balances(),
     queryFn: () => business<Balance[]>("leaves/me/balance"),
+    staleTime: 60_000,
     enabled,
   });
 }
@@ -241,6 +244,7 @@ export function useHolidays(enabled = true) {
   return useQuery({
     queryKey: holidayKeys.list("all"),
     queryFn: () => business<Holiday[]>("holidays"),
+    staleTime: 15 * 60_000,
     enabled,
   });
 }
@@ -249,7 +253,7 @@ export function useHolidaysForDate(date: string, enabled = true) {
   return useQuery({
     queryKey: holidayKeys.list(`day-${date}`),
     queryFn: () => business<Holiday[]>(`holidays?fromDate=${date}&toDate=${date}`),
-    staleTime: 5 * 60_000,
+    staleTime: 15 * 60_000,
     enabled: enabled && Boolean(date),
   });
 }
@@ -258,6 +262,7 @@ export function useUpcomingHolidays(enabled = true) {
   return useQuery({
     queryKey: holidayKeys.upcoming(),
     queryFn: () => business<Holiday[]>("holidays/upcoming"),
+    staleTime: 15 * 60_000,
     enabled,
   });
 }

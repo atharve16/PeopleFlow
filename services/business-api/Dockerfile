@@ -33,6 +33,7 @@ COPY --from=build --chown=spring:spring \
 
 # Application configuration
 ENV PORT=10000
+ENV SPRING_PROFILES_ACTIVE=prod
 
 # Render supplies PORT at runtime; 10000 is its default.
 EXPOSE 10000

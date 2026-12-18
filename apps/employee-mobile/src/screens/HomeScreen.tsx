@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { summarizeAttendanceTimes } from "../attendance-calendar";
 import {
@@ -60,6 +61,7 @@ function statusBadgeTone(status: string): BadgeTone {
 }
 
 export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
+  const [lowerSectionsVisible, setLowerSectionsVisible] = useState(false);
   const today = companyTodayIso();
   const clock = companyClockSummary();
 
@@ -71,12 +73,12 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
     limit: 5,
     sortBy: "workDate",
     sortDirection: "desc",
-  });
+  }, lowerSectionsVisible);
   const balancesQuery = useLeaveBalances();
-  const leavesQuery = useMyLeaves(0, 3);
+  const leavesQuery = useMyLeaves(0, 3, lowerSectionsVisible);
   const approvedTodayLeavesQuery = useMyApprovedLeavesForDate(today);
   const todayHolidayQuery = useHolidaysForDate(today);
-  const holidaysQuery = useUpcomingHolidays();
+  const holidaysQuery = useUpcomingHolidays(lowerSectionsVisible);
   const unreadQuery = useUnreadCount();
   const payrollQuery = useMyPayrollList(0, 1);
 
@@ -90,6 +92,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
     payrollQuery.isRefetching;
 
   const refreshAll = () => {
+    setLowerSectionsVisible(true);
     void Promise.all([
       profileQuery.refetch(),
       statusQuery.refetch(),
@@ -127,7 +130,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
     0;
 
   return (
-    <Screen refreshing={isRefreshing} onRefresh={refreshAll}>
+    <Screen refreshing={isRefreshing} onRefresh={refreshAll} onScroll={(offsetY) => { if (offsetY > 180) setLowerSectionsVisible(true); }}>
       {/* Compact Greeting Row */}
       <View style={local.greetingBanner}>
         <View style={local.greetingLeft}>
@@ -170,7 +173,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           <Text style={local.statLabel}>Logged today</Text>
           {statusQuery.isLoading ? (
             <SkeletonBox width="55%" height={20} />
-          ) : statusQuery.isError ? (
+          ) : statusQuery.isError && !statusQuery.data ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : (
             <Text style={local.statValue}>{formatDuration(workedMinutesToday)}</Text>
@@ -186,7 +189,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           <Text style={local.statLabel}>Leave balance</Text>
           {balancesQuery.isLoading ? (
             <SkeletonBox width="55%" height={20} />
-          ) : balancesQuery.isError ? (
+          ) : balancesQuery.isError && !balancesQuery.data ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : (
             <Text style={local.statValue}>
@@ -207,7 +210,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           </View>
           {unreadQuery.isLoading ? (
             <SkeletonBox width="40%" height={20} />
-          ) : unreadQuery.isError ? (
+          ) : unreadQuery.isError && !unreadQuery.data ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : (
             <Text style={local.statValue}>{unreadCount ?? 0}</Text>
@@ -223,7 +226,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           <Text style={local.statLabel}>Latest pay</Text>
           {payrollQuery.isLoading ? (
             <SkeletonBox width="70%" height={20} />
-          ) : payrollQuery.isError ? (
+          ) : payrollQuery.isError && !payrollQuery.data ? (
             <Text style={local.statError}>Unavailable</Text>
           ) : latestPayroll ? (
             <Text style={local.statValue} numberOfLines={1}>
@@ -253,7 +256,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
             <SkeletonBox height={40} />
             <SkeletonBox height={40} />
           </View>
-        ) : historyQuery.isError ? (
+        ) : historyQuery.isError && !historyQuery.data ? (
           <ErrorBanner
             message={message(historyQuery.error)}
             onRetry={() => void historyQuery.refetch()}
@@ -312,7 +315,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
         />
         {leavesQuery.isLoading ? (
           <SkeletonBox height={40} />
-        ) : leavesQuery.isError ? (
+        ) : leavesQuery.isError && !leavesQuery.data ? (
           <ErrorBanner
             message={message(leavesQuery.error)}
             onRetry={() => void leavesQuery.refetch()}
@@ -361,7 +364,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
         />
         {holidaysQuery.isLoading ? (
           <SkeletonBox height={40} />
-        ) : holidaysQuery.isError ? (
+        ) : holidaysQuery.isError && !holidaysQuery.data ? (
           <ErrorBanner
             message={message(holidaysQuery.error)}
             onRetry={() => void holidaysQuery.refetch()}

@@ -370,6 +370,7 @@ export function Screen({
   error,
   refreshing,
   onRefresh,
+  onScroll,
 }: {
   children: ReactNode;
   leading?: ReactNode;
@@ -377,10 +378,13 @@ export function Screen({
   error?: string | null;
   refreshing?: boolean;
   onRefresh?: () => void;
+  onScroll?: (offsetY: number) => void;
 }) {
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
+      onScroll={onScroll ? (event) => onScroll(event.nativeEvent.contentOffset.y) : undefined}
+      scrollEventThrottle={100}
       contentContainerStyle={styles.screen}
       refreshControl={
         onRefresh ? (

@@ -13,7 +13,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/system")
-@Tag(name = "System", description = "Public service readiness information")
+@Tag(name = "System", description = "HTTP service information; use /actuator/health/readiness for dependency readiness")
 public class SystemController {
 
     private final ClockSource clockSource;

@@ -9,6 +9,28 @@ import { allowedAdminRoute, allowedEmployeeRoute, businessRouteTemplate } from "
 const requestHeaders = ["accept", "content-type", "if-none-match", "if-modified-since", "range"];
 const responseHeaders = ["content-type", "content-disposition", "etag", "last-modified", "accept-ranges", "content-range", "server-timing"];
 const validRequestId = /^[A-Za-z0-9._-]{1,100}$/;
+const upstreamTimeoutMs = 24_000;
+
+async function fetchUpstream(url: URL, init: RequestInit, request: NextRequest, path: string[]): Promise<Response> {
+  const retryable = request.method === "GET" && !path.includes("reports");
+  const deadline = Date.now() + upstreamTimeoutMs;
+  for (let attempt = 0; ; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new DOMException("Upstream timed out", "TimeoutError");
+    try {
+      const upstream = await fetch(url, {
+        ...init,
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(remaining)]),
+      });
+      if (!retryable || attempt >= 1 || ![502, 503, 504].includes(upstream.status)) return upstream;
+      await upstream.body?.cancel();
+    } catch (error) {
+      if (request.signal.aborted || !retryable || attempt >= 1) throw error;
+    }
+    const delay = Math.min(150 + Math.random() * 100, Math.max(0, deadline - Date.now()));
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+}
 
 function upstreamUrl(path: readonly string[], search: string): URL {
   const raw = process.env.INTERNAL_JAVA_API_URL;
@@ -192,14 +214,13 @@ async function forwardRequest(
     let upstream: Response;
 
     try {
-      upstream = await fetch(url, {
+      upstream = await fetchUpstream(url, {
         method: request.method,
         headers,
         body,
         cache: "no-store",
         redirect: "manual",
-        signal: AbortSignal.timeout(30_000),
-      });
+      }, request, path);
     } finally {
       upstreamMs = performance.now() - upstreamStarted;
     }
@@ -220,20 +241,7 @@ async function forwardRequest(
 
     forwarded.set(
       "Server-Timing",
-      `auth;dur=${authMs.toFixed(1)}, upstream;dur=${upstreamMs.toFixed(1)}, total;dur=${totalMs.toFixed(1)}`
-    );
-
-    console.info(
-      JSON.stringify({
-        event: "gateway_request",
-        method: request.method,
-        route: businessRouteTemplate(request.method, path),
-        requestId,
-        status,
-        durationMs: Math.round(totalMs),
-        authMs: Math.round(authMs),
-        upstreamMs: Math.round(upstreamMs),
-      })
+      `gateway;dur=${totalMs.toFixed(1)}, auth;dur=${authMs.toFixed(1)}, upstream;dur=${upstreamMs.toFixed(1)}, total;dur=${totalMs.toFixed(1)}`
     );
 
     return new NextResponse(
@@ -248,12 +256,14 @@ async function forwardRequest(
   } catch (error) {
     let result: NextResponse;
 
-    if (error instanceof AuthFailure) {
+    if (request.signal.aborted) {
+      result = new NextResponse(null, { status: 499, headers: { "Cache-Control": "no-store" } });
+    } else if (error instanceof AuthFailure) {
       result = failure(request, error);
     } else {
       const timeout =
         error instanceof Error &&
-        (error.name === "TimeoutError" || error.name === "AbortError");
+        (error.name === "TimeoutError" || (error.name === "AbortError" && !request.signal.aborted));
 
       const code =
         stage === "configuration"

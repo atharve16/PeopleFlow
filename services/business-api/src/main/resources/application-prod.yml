@@ -3,7 +3,7 @@ spring:
     mongodb:
       uri: ${MONGODB_URI}
       database: ${MONGODB_DATABASE}
-      auto-index-creation: false
+      auto-index-creation: ${MONGODB_AUTO_INDEX_CREATION:false}
 
 server:
   address: 0.0.0.0

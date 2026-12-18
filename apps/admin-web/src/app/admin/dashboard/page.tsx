@@ -31,7 +31,7 @@ export default function AdminDashboardPage() {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     function section<K extends Section>(key: K, path: string) {
       void load<Dashboard[K]>(path, controller.signal)
-        .then((value) => { if (!controller.signal.aborted) setData((current) => ({ ...current, [key]: value })); })
+        .then((value) => { if (!controller.signal.aborted) { setData((current) => ({ ...current, [key]: value })); setErrors((current) => ({ ...current, [key]: undefined })); } })
         .catch((cause: unknown) => { if (!controller.signal.aborted) setErrors((current) => ({ ...current, [key]: cause instanceof Error ? cause.message : "Unable to load dashboard data" })); });
     }
     section("employees", "admin/employees?employmentStatus=ACTIVE&page=0&limit=5&sortBy=createdAt&sortDirection=desc");
@@ -52,7 +52,7 @@ export default function AdminDashboardPage() {
     : <p role="status" className="text-sm text-muted-foreground">Loadingâ€¦</p>;
 
   return <PageContainer>
-    <div className="mb-6 flex items-center justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest text-primary">Admin workspace</p><h1 className="text-3xl font-bold">Workforce overview</h1></div><button className="rounded-lg border px-4 py-2 text-sm" onClick={() => { setData({}); setErrors({}); setRevision((value) => value + 1); }}>Refresh</button></div>
+    <div className="mb-6 flex items-center justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest text-primary">Admin workspace</p><h1 className="text-3xl font-bold">Workforce overview</h1></div><button className="rounded-lg border px-4 py-2 text-sm" onClick={() => setRevision((value) => value + 1)}>Refresh</button></div>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label, value, href]) => <Link key={label} href={href} className="rounded-xl border bg-card p-5 shadow-sm"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-semibold">{value ?? (errors[label === "Active employees" ? "employees" : label === "Pending leaves" ? "leaves" : "summary"] ? "Unavailable" : "â€¦")}</p></Link>)}</div>
     <div className="mt-6 grid gap-6 lg:grid-cols-2">
       <section className="rounded-xl border bg-card p-5"><h2 className="mb-4 text-lg font-semibold">Pending leave requests</h2>{data.leaves ? data.leaves.content.length ? <ul className="divide-y">{data.leaves.content.map((leave) => <li key={leave.id} className="py-3"><Link href={`/admin/leaves/${leave.id}`} className="text-primary hover:underline">{leave.employeeCode} Â· {leave.leaveType}</Link><p className="text-sm text-muted-foreground">{leave.startDate} to {leave.endDate}</p></li>)}</ul> : <p className="text-sm text-muted-foreground">No pending requests.</p> : state("leaves")}</section>

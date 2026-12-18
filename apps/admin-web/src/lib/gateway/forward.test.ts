@@ -137,7 +137,7 @@ describe("admin gateway", () => {
     expect(javaError.status).toBe(422);
     expect(await javaError.text()).toContain("Invalid");
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.mocked(fetch).mockRejectedValueOnce(new Error(`upstream failed ${secret}`));
+    vi.mocked(fetch).mockRejectedValueOnce(new Error(`upstream failed ${secret}`)).mockRejectedValueOnce(new Error("still unavailable"));
     const unavailable = await forward("admin/employees");
     expect(unavailable.status).toBe(502);
     expect(JSON.stringify(await unavailable.json())).not.toContain(secret);
@@ -146,7 +146,7 @@ describe("admin gateway", () => {
   });
   it("classifies an upstream timeout as 504 and retains the request ID", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.mocked(fetch).mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
+    vi.mocked(fetch).mockRejectedValueOnce(new DOMException("timed out", "TimeoutError")).mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
     const result = await forward("admin/holidays?active=true&fromDate=2026-12-13&page=0&limit=5&sortDirection=asc");
     expect(result.status).toBe(504);
     expect((await result.json()).data.code).toBe("UPSTREAM_TIMEOUT");
@@ -154,12 +154,47 @@ describe("admin gateway", () => {
     expect(result.headers.get("server-timing")).toContain("upstream;dur=");
     log.mockRestore();
   });
+  it("retries a transient GET once and preserves the actor and request ID", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("warming", { status: 503 }));
+    const result = await forward("admin/employees?page=0&limit=5");
+    expect(result.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const first = new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers);
+    const second = new Headers(vi.mocked(fetch).mock.calls[1][1]?.headers);
+    expect(second.get("x-request-id")).toBe(first.get("x-request-id"));
+    expect(second.get("x-hrms-internal-user-id")).toBe(safeUser.id);
+  });
+  it("never retries a write or a report download", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("warming", { status: 503 }));
+    expect((await forward("admin/departments", "POST", {}, "{}" )).status).toBe(503);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("warming", { status: 503 }));
+    expect((await forward("admin/reports/attendance/excel?month=11&year=2026")).status).toBe(503);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it("does not retry or log success after the downstream request aborts", async () => {
+    const controller = new AbortController();
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      controller.abort();
+      throw new DOMException("aborted", "AbortError");
+    });
+    const aborted = new NextRequest("http://localhost:3000/api/v1/admin/employees", {
+      headers: { cookie: `${COOKIE_NAME}=hrms1.admin.session` },
+      signal: controller.signal,
+    });
+    const result = await forwardAdminRequest(aborted, ["admin", "employees"]);
+    expect(result.status).toBe(499);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls.some(([line]) => String(line).includes('"status":200'))).toBe(false);
+    info.mockRestore();
+  });
   it("preserves empty and non-JSON upstream responses", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
     const empty = await forward("admin/employees");
     expect(empty.status).toBe(204);
     expect(await empty.text()).toBe("");
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503, headers: { "content-type": "text/plain" } }));
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503, headers: { "content-type": "text/plain" } })).mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503, headers: { "content-type": "text/plain" } }));
     const plain = await forward("admin/employees");
     expect(plain.status).toBe(503);
     expect(await plain.text()).toBe("temporarily unavailable");
