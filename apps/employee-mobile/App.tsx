@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, focusManager } from "@tanstack/react-query";
 import {
   currentUser,
   logout,
@@ -15,6 +15,7 @@ import {
 import { TabGlyph } from "./src/icons";
 import { backTarget, type EmployeeTab } from "./src/navigation";
 import { queryClient } from "./src/query/query-client";
+import { attendanceKeys } from "./src/query/keys";
 import { useUnreadCount } from "./src/query/hooks";
 import { AttendanceScreen } from "./src/screens/AttendanceScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
@@ -71,6 +72,19 @@ function EmployeeRoot() {
     const timer = setInterval(() => setSeconds(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    let previous = AppState.currentState;
+    focusManager.setFocused(previous === "active");
+    const subscription = AppState.addEventListener("change", (next) => {
+      focusManager.setFocused(next === "active");
+      if (previous !== "active" && next === "active" && user) {
+        void queryClient.invalidateQueries({ queryKey: attendanceKeys.myStatus() });
+      }
+      previous = next;
+    });
+    return () => subscription.remove();
+  }, [user]);
 
   useEffect(() => {
     let alive = true;
@@ -296,7 +310,7 @@ function AuthenticatedShell({
   onSelectTab: (tab: EmployeeTab) => void;
   onSignOut: () => void;
 }) {
-  const unreadQuery = useUnreadCount(true);
+  const unreadQuery = useUnreadCount(tab === "Notifications");
   const unreadCount = unreadQuery.data?.unreadCount ?? 0;
 
   return (

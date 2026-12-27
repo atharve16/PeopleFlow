@@ -188,6 +188,12 @@ async function forwardRequest(
       if (value) headers.set(name, value);
     }
 
+    if (application === "employee" && request.method === "POST" && path[0] === "attendance"
+        && (path[1] === "check-in" || path[1] === "check-out")) {
+      const key = request.headers.get("idempotency-key");
+      if (key) headers.set("Idempotency-Key", key);
+    }
+
     headers.set("X-Request-ID", requestId);
     headers.set("X-HRMS-Internal-Secret", secret);
     headers.set("X-HRMS-Internal-User-Id", userId);

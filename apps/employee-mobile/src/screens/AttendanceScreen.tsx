@@ -22,7 +22,6 @@ import {
   useMyAttendanceCorrections,
   useMyAttendanceStatus,
   useMyProfile,
-  useMyTodayAttendance,
   useSubmitCorrectionMutation,
 } from "../query/hooks";
 import { palette, radius, spacing, type BadgeTone } from "../theme";
@@ -87,11 +86,10 @@ export function AttendanceScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  const profileQuery = useMyProfile();
   const statusQuery = useMyAttendanceStatus();
-  const todayQuery = useMyTodayAttendance(today);
-  const correctionsQuery = useMyAttendanceCorrections();
-  const monthly = useMonthlyAttendanceData(calMonth.year, calMonth.monthIndex0);
+  const profileQuery = useMyProfile(statusQuery.isSuccess);
+  const correctionsQuery = useMyAttendanceCorrections(statusQuery.isSuccess);
+  const monthly = useMonthlyAttendanceData(calMonth.year, calMonth.monthIndex0, statusQuery.isSuccess);
 
   const currentMonthRef = useMemo(() => {
     const d = new Date();
@@ -103,7 +101,7 @@ export function AttendanceScreen() {
   const currentMonthly = useMonthlyAttendanceData(
     currentMonthRef.year,
     currentMonthRef.monthIndex0,
-    !isCurrentMonth,
+    !isCurrentMonth && statusQuery.isSuccess,
   );
   const todayHolidaySource = isCurrentMonth
     ? monthly.holidaysQuery.data ?? []
@@ -112,7 +110,8 @@ export function AttendanceScreen() {
     ? monthly.leavesQuery.data?.content ?? []
     : currentMonthly.leavesQuery.data?.content ?? [];
 
-  const { punch, phase, isPending, errorMessage, successMessage } = useAttendancePunch();
+  const { punch, phase, isPending, errorMessage, successMessage, retryMode } =
+    useAttendancePunch(statusQuery.data ?? null);
   const submitCorrection = useSubmitCorrectionMutation();
   const cancelCorrection = useCancelCorrectionMutation();
 
@@ -121,12 +120,12 @@ export function AttendanceScreen() {
       deriveTodayOverview({
         today,
         statusData: statusQuery.data ?? null,
-        todayRecord: todayQuery.data ?? null,
+        todayRecord: null,
         holidays: todayHolidaySource,
         approvedLeaves: todayLeaveSource,
         nowMs,
       }),
-    [today, statusQuery.data, todayQuery.data, todayHolidaySource, todayLeaveSource, nowMs],
+    [today, statusQuery.data, todayHolidaySource, todayLeaveSource, nowMs],
   );
 
   const calendar = useMemo(
@@ -155,16 +154,13 @@ export function AttendanceScreen() {
 
   const isRefreshing =
     statusQuery.isRefetching ||
-    todayQuery.isRefetching ||
     monthly.isFetching ||
     correctionsQuery.isRefetching;
 
   const refreshAll = () => {
     void Promise.all([
       statusQuery.refetch(),
-      todayQuery.refetch(),
-      monthly.refetchAll(),
-      correctionsQuery.refetch(),
+      ...(statusQuery.isSuccess ? [monthly.refetchAll(), correctionsQuery.refetch()] : []),
     ]);
   };
 
@@ -216,6 +212,10 @@ export function AttendanceScreen() {
         ? isWorking
           ? "Checking out…"
           : "Checking in…"
+        : phase === "reconciling"
+          ? "Confirming attendance…"
+        : retryMode
+          ? retryMode === "check-in" ? "Retry Check In" : "Retry Check Out"
         : isWorking
           ? "Check Out"
           : overview.state === "COMPLETED"
@@ -247,7 +247,7 @@ export function AttendanceScreen() {
           />
         </View>
 
-        {statusQuery.isLoading && todayQuery.isLoading ? (
+        {statusQuery.isLoading ? (
           <View style={local.stackGap}>
             <SkeletonBox height={16} width="75%" />
             <SkeletonBox height={58} borderRadius={radius.md} />
@@ -314,11 +314,17 @@ export function AttendanceScreen() {
             <Button
               title={punchButtonTitle}
               loading={isPending}
-              disabled={isPending || !statusQuery.data}
+              disabled={isPending || !statusQuery.isSuccess || statusQuery.isFetching ||
+                !statusQuery.data || nowMs - statusQuery.dataUpdatedAt >= 90_000}
               danger={isWorking}
               secondary={overview.state === "COMPLETED"}
-              onPress={() => void punch(isWorking ? "check-out" : "check-in")}
+              onPress={() => void punch(retryMode ?? (isWorking ? "check-out" : "check-in"))}
             />
+            {statusQuery.isError && statusQuery.data ? (
+              <ErrorBanner message="Attendance status needs refreshing." onRetry={() => void statusQuery.refetch()} />
+            ) : statusQuery.data && nowMs - statusQuery.dataUpdatedAt >= 90_000 ? (
+              <ErrorBanner message="Attendance status is out of date. Refresh before punching." onRetry={() => void statusQuery.refetch()} />
+            ) : null}
 
             {successMessage && (
               <View style={local.successBox}>

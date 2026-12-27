@@ -19,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -35,7 +34,7 @@ public class AttendanceService {
     private final CompanyTimeProvider time;
     private final AuditService audit;
     private final com.hrms.config.AttendanceProperties properties;
-    private final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
+    private final Object[] locks = new Object[256];
 
     public AttendanceService(AttendanceRepository r, EmployeeRepository e, AttendanceScheduleService s,
                              GeofenceService g, AttendanceCalculationService c, CompanyTimeProvider t,
@@ -48,10 +47,17 @@ public class AttendanceService {
         time = t;
         audit = a;
         properties = p;
+        Arrays.setAll(locks, ignored -> new Object());
     }
 
     @Transactional
     public AttendanceResponse checkIn(AuthPrincipal principal, GpsRequest request) {
+        return checkIn(principal, request, null);
+    }
+
+    @Transactional
+    public AttendanceResponse checkIn(AuthPrincipal principal, GpsRequest request, String requestId) {
+        validatePunchRequestId(requestId);
         String stage = "employee_lookup";
         Employee e = null;
         LocalDate workDate = null;
@@ -60,6 +66,8 @@ public class AttendanceService {
         long started = System.nanoTime();
         try {
             e = employee(principal);
+            AttendanceResponse prior = priorPunch(e.getId(), requestId, true);
+            if (prior != null) return prior;
             stage = "close_previous_sessions";
             LocalDate today = time.companyDate();
             closeUnfinishedSessionsForEmployeeBefore(e.getId(), today);
@@ -85,6 +93,8 @@ public class AttendanceService {
                 Instant now = time.now();
                 AttendanceSession session = new AttendanceSession();
                 session.setSessionId(UUID.randomUUID().toString());
+                session.setCheckInRequestId(requestId);
+                if (requestId != null) session.getPunchRequestIds().add(requestId);
                 session.setCheckInAt(now);
                 session.setOriginalCheckInAt(now);
                 session.setAttendanceDate(planned.workDate());
@@ -121,7 +131,15 @@ public class AttendanceService {
 
     @Transactional
     public AttendanceResponse checkOut(AuthPrincipal principal, GpsRequest request) {
+        return checkOut(principal, request, null);
+    }
+
+    @Transactional
+    public AttendanceResponse checkOut(AuthPrincipal principal, GpsRequest request, String requestId) {
+        validatePunchRequestId(requestId);
         Employee e = employee(principal);
+        AttendanceResponse prior = priorPunch(e.getId(), requestId, false);
+        if (prior != null) return prior;
         LocalDate today = time.companyDate();
         closeUnfinishedSessionsForEmployeeBefore(e.getId(), today);
 
@@ -140,6 +158,8 @@ public class AttendanceService {
             s.setCheckOutDistanceMeters(distance);
             s.setCheckOutGpsAccuracyMeters(request.accuracyMeters());
             s.setStatus(SessionStatus.COMPLETED);
+            s.setCheckOutRequestId(requestId);
+            if (requestId != null) s.getPunchRequestIds().add(requestId);
             s.setClosureType("NORMAL");
             s.setClosureReason("Normal employee check-out");
             s.setUpdatedAt(now);
@@ -167,18 +187,13 @@ public class AttendanceService {
     }
 
     public AttendanceStatusResponse status(AuthPrincipal p) {
-        Employee e = employee(p);
+        // The gateway filter has already verified the employee in this request.
+        String employeeId = p.employeeId() != null ? p.employeeId() : employee(p).getId();
         LocalDate today = time.companyDate();
-        closeUnfinishedSessionsForEmployeeBefore(e.getId(), today);
-
-        List<AttendanceRecord> list = records.findByEmployeeIdAndWorkDateIn(e.getId(), List.of(today, today.minusDays(1)));
-        AttendanceRecord latest = list.stream()
-                .filter(a -> a.getWorkDate() != null && !a.getWorkDate().isBefore(today))
-                .filter(a -> a.getSessions().stream().anyMatch(s -> s.getStatus() == SessionStatus.OPEN))
-                .findFirst()
-                .orElse(null);
-
-        AttendanceRecord returnRecord = latest != null ? latest : records.findByEmployeeIdAndWorkDate(e.getId(), today).orElse(null);
+        // Midnight closure is scheduled and recovered on startup. Status must remain a read.
+        AttendanceRecord returnRecord = records.findByEmployeeIdAndWorkDate(employeeId, today).orElse(null);
+        boolean active = returnRecord != null && returnRecord.getSessions().stream()
+                .anyMatch(s -> s.getStatus() == SessionStatus.OPEN);
         String last = null;
         if (returnRecord != null) {
             last = returnRecord.getSessions().stream()
@@ -187,7 +202,22 @@ public class AttendanceService {
                     .max(String::compareTo)
                     .orElse(null);
         }
-        return new AttendanceStatusResponse(latest != null, returnRecord == null ? null : AttendanceResponse.from(returnRecord), last);
+        return new AttendanceStatusResponse(active, returnRecord == null ? null : AttendanceResponse.from(returnRecord), last);
+    }
+
+    public Optional<PunchOperationResponse> punchOperation(AuthPrincipal principal, String key) {
+        validatePunchRequestId(key);
+        if (key == null) throw new ApiException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, "Idempotency key is required");
+        String employeeId = principal.employeeId() != null ? principal.employeeId() : employee(principal).getId();
+        return records.findByEmployeeIdAndPunchRequestId(employeeId, key).map(record -> {
+            for (AttendanceSession session : record.getSessions()) {
+                if (key.equals(session.getCheckInRequestId()))
+                    return new PunchOperationResponse("check-in", AttendanceResponse.from(record));
+                if (key.equals(session.getCheckOutRequestId()))
+                    return new PunchOperationResponse("check-out", AttendanceResponse.from(record));
+            }
+            throw new ConflictException("Idempotency key cannot be resolved");
+        });
     }
 
     public AttendancePageResponse list(AttendanceSearch search) {
@@ -417,7 +447,28 @@ public class AttendanceService {
     }
 
     private Object lock(String k) {
-        return locks.computeIfAbsent(k, x -> new Object());
+        return locks[Math.floorMod(k.hashCode(), locks.length)];
+    }
+
+    private void validatePunchRequestId(String requestId) {
+        if (requestId != null && !requestId.matches("[A-Za-z0-9_-]{16,100}"))
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, "Idempotency key is invalid");
+    }
+
+    private AttendanceResponse priorPunch(String employeeId, String requestId, boolean checkIn) {
+        if (requestId == null) return null;
+        AttendanceRecord record = records.findByEmployeeIdAndPunchRequestId(employeeId, requestId).orElse(null);
+        if (record == null) return null;
+        for (AttendanceSession session : record.getSessions()) {
+            String sameActionId = checkIn ? session.getCheckInRequestId() : session.getCheckOutRequestId();
+            String otherActionId = checkIn ? session.getCheckOutRequestId() : session.getCheckInRequestId();
+            if (requestId.equals(otherActionId))
+                throw new ConflictException("Idempotency key was already used for a different punch action");
+            if (requestId.equals(sameActionId)) {
+                return AttendanceResponse.from(record);
+            }
+        }
+        throw new ConflictException("Idempotency key cannot be reused");
     }
 
     private String requestId() {

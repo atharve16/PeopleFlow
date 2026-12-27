@@ -57,7 +57,7 @@ export const allowedAdminRouteCount = Object.values(routes).reduce((count, paths
 
 const employeeRoutes: Record<string, readonly string[]> = {
   GET: [
-    "employees/me", "attendance/me", "attendance/me/status", "attendance/me/history",
+    "employees/me", "attendance/me", "attendance/me/status", "attendance/me/history", "attendance/me/punches/:id",
     "attendance/correction-requests/my",
     "leaves/me", "leaves/me/balance", "leaves/me/period-balance",
     "holidays", "holidays/upcoming", "payroll/me", "payroll/me/:id",

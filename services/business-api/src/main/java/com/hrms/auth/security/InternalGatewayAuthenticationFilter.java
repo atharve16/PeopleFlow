@@ -104,6 +104,7 @@ public final class InternalGatewayAuthenticationFilter extends OncePerRequestFil
         User user = users.findById(userId).orElse(null);
         if (user == null || user.getStatus() != UserStatus.ACTIVE || user.getNormalizedEmail() == null
                 || !userId.equals(user.getId())) return null;
+        String employeeId = null;
         if ("admin".equals(application)) {
             if (user.getRole() != UserRole.ADMIN) return null;
         } else if ("employee".equals(application)) {
@@ -112,8 +113,9 @@ public final class InternalGatewayAuthenticationFilter extends OncePerRequestFil
             if (employee == null || !user.getEmployeeId().equals(employee.getId())
                     || !userId.equals(employee.getUserId()) || employee.getEmploymentStatus() != EmploymentStatus.ACTIVE
                     || !user.getNormalizedEmail().equals(emails.normalize(employee.getEmail()))) return null;
+            employeeId = employee.getId();
         } else return null;
-        return new AuthPrincipal(user.getId(), user.getNormalizedEmail(), user.getRole());
+        return new AuthPrincipal(user.getId(), user.getNormalizedEmail(), user.getRole(), employeeId);
     }
 
     private static String singleHeader(HttpServletRequest request, String name) {

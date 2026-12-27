@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { business } from "../api";
+import { ApiError } from "../errors";
 import { monthDateRange } from "../attendance-time";
 import type {
   Attendance,
@@ -33,6 +34,16 @@ export type GpsPayload = {
   longitude: number;
   accuracyMeters: number;
 };
+export type PunchPayload = GpsPayload & { idempotencyKey: string };
+
+async function sendPunch(path: "attendance/check-in" | "attendance/check-out", payload: PunchPayload): Promise<Attendance> {
+  const { idempotencyKey, ...gps } = payload;
+  const result = await business<Attendance>(path, "POST", gps, idempotencyKey);
+  if (!result || typeof result.id !== "string" || typeof result.workDate !== "string" ||
+      typeof result.activeSession !== "boolean" || !Array.isArray(result.sessions))
+    throw new ApiError(200, "UNREADABLE_RESPONSE", "Attendance response could not be verified.");
+  return result;
+}
 
 export function useMyProfile(enabled = true) {
   return useQuery({
@@ -46,9 +57,10 @@ export function useMyProfile(enabled = true) {
 export function useMyAttendanceStatus(enabled = true) {
   return useQuery({
     queryKey: attendanceKeys.myStatus(),
-    queryFn: () => business<AttendanceStatus>("attendance/me/status"),
-    staleTime: 15_000,
-    refetchInterval: 15_000,
+    queryFn: ({ signal }) => business<AttendanceStatus>("attendance/me/status", "GET", undefined, undefined, signal),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnReconnect: true,
     enabled,
   });
 }
@@ -130,7 +142,7 @@ export function useMonthlyAttendanceData(year: number, monthIndex0: number, enab
 export function useCheckInMutation() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (payload: GpsPayload) => business<Attendance>("attendance/check-in", "POST", payload),
+    mutationFn: (payload: PunchPayload) => sendPunch("attendance/check-in", payload),
     onSuccess: (attendance) => {
       synchronizeAttendanceMutation(client, attendance);
     },
@@ -140,7 +152,7 @@ export function useCheckInMutation() {
 export function useCheckOutMutation() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (payload: GpsPayload) => business<Attendance>("attendance/check-out", "POST", payload),
+    mutationFn: (payload: PunchPayload) => sendPunch("attendance/check-out", payload),
     onSuccess: (attendance) => {
       synchronizeAttendanceMutation(client, attendance);
     },
