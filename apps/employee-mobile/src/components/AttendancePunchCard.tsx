@@ -8,6 +8,7 @@ import {
   formatTimeShort,
 } from "../attendance-time";
 import { useAttendancePunch } from "../hooks/use-attendance-punch";
+import { requiresPendingVerification } from "../attendance-reconciliation";
 import { AlertIcon, CheckIcon, ClockIcon, PinIcon } from "../icons";
 import type { Attendance, AttendanceStatus, Holiday, Leave } from "../models";
 import { palette, radius, spacing } from "../theme";
@@ -37,7 +38,8 @@ export function AttendancePunchCard({
   onRetry,
 }: Props) {
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const { punch, phase, isPending, errorMessage, successMessage, lastAccuracyMeters, retryMode } =
+  const { punch, confirmPending, phase, isPending, errorMessage, successMessage, lastAccuracyMeters,
+    retryMode, reconciliationOutcome } =
     useAttendancePunch(statusData);
 
   useEffect(() => {
@@ -94,6 +96,7 @@ export function AttendancePunchCard({
     : summary?.firstCheckIn ?? formatTimeShort(statusData?.lastCheckInAt);
 
   const isCompletedToday = !isActive && hasSessionsToday;
+  const needsConfirmation = requiresPendingVerification(retryMode, reconciliationOutcome, isActive);
   const hasMissedCheckout = Boolean(summary?.hasMissedCheckout);
 
   const statusBadge = isActive
@@ -123,6 +126,8 @@ export function AttendancePunchCard({
           : "Recording check-in…"
         : phase === "reconciling"
           ? "Confirming attendance…"
+        : needsConfirmation
+          ? retryMode === "check-in" ? "Verify Previous Check In" : "Verify Previous Check Out"
         : retryMode
           ? retryMode === "check-in" ? "Retry Check In" : "Retry Check Out"
         : isActive
@@ -224,10 +229,11 @@ export function AttendancePunchCard({
       <Button
         title={buttonLabel}
         loading={isPending}
-        disabled={isPending || !statusData || !actionEnabled || !statusFresh}
+        disabled={isPending || (!needsConfirmation && (!statusData || !actionEnabled || !statusFresh))}
         danger={isActive}
         secondary={isCompletedToday}
-        onPress={() => void punch(retryMode ?? (isActive ? "check-out" : "check-in"))}
+        onPress={() => { if (needsConfirmation) void confirmPending();
+          else void punch(retryMode ?? (isActive ? "check-out" : "check-in")); }}
         style={local.ctaButton}
       />
       {statusData && error ? (

@@ -148,6 +148,7 @@ export function useCheckInMutation() {
   return useMutation({
     mutationFn: (payload: PunchPayload) => sendPunch("attendance/check-in", payload),
     onSuccess: (attendance) => {
+      void client.cancelQueries({ queryKey: attendanceKeys.myStatus() });
       synchronizeAttendanceMutation(client, attendance);
     },
   });
@@ -158,6 +159,7 @@ export function useCheckOutMutation() {
   return useMutation({
     mutationFn: (payload: PunchPayload) => sendPunch("attendance/check-out", payload),
     onSuccess: (attendance) => {
+      void client.cancelQueries({ queryKey: attendanceKeys.myStatus() });
       synchronizeAttendanceMutation(client, attendance);
     },
   });

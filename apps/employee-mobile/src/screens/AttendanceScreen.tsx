@@ -15,6 +15,7 @@ import {
 import { AttendanceCalendar } from "../components/AttendanceCalendar";
 import { AttendanceDaySheet } from "../components/AttendanceDaySheet";
 import { useAttendancePunch } from "../hooks/use-attendance-punch";
+import { requiresPendingVerification } from "../attendance-reconciliation";
 import { AlertIcon, CheckIcon, ClockIcon, PinIcon } from "../icons";
 import {
   useCancelCorrectionMutation,
@@ -110,7 +111,8 @@ export function AttendanceScreen() {
     ? monthly.leavesQuery.data?.content ?? []
     : currentMonthly.leavesQuery.data?.content ?? [];
 
-  const { punch, phase, isPending, errorMessage, successMessage, retryMode } =
+  const { punch, confirmPending, phase, isPending, errorMessage, successMessage, retryMode,
+    reconciliationOutcome } =
     useAttendancePunch(statusQuery.data ?? null);
   const submitCorrection = useSubmitCorrectionMutation();
   const cancelCorrection = useCancelCorrectionMutation();
@@ -205,6 +207,7 @@ export function AttendanceScreen() {
   };
 
   const isWorking = overview.state === "WORKING";
+  const needsConfirmation = requiresPendingVerification(retryMode, reconciliationOutcome, isWorking);
   const punchButtonTitle =
     phase === "locating"
       ? "Verifying GPS…"
@@ -214,6 +217,8 @@ export function AttendanceScreen() {
           : "Checking in…"
         : phase === "reconciling"
           ? "Confirming attendance…"
+        : needsConfirmation
+          ? retryMode === "check-in" ? "Verify Previous Check In" : "Verify Previous Check Out"
         : retryMode
           ? retryMode === "check-in" ? "Retry Check In" : "Retry Check Out"
         : isWorking
@@ -314,11 +319,12 @@ export function AttendanceScreen() {
             <Button
               title={punchButtonTitle}
               loading={isPending}
-              disabled={isPending || !statusQuery.isSuccess || statusQuery.isFetching ||
-                !statusQuery.data || nowMs - statusQuery.dataUpdatedAt >= 90_000}
+              disabled={isPending || (!needsConfirmation && (!statusQuery.isSuccess || statusQuery.isFetching ||
+                !statusQuery.data || nowMs - statusQuery.dataUpdatedAt >= 90_000))}
               danger={isWorking}
               secondary={overview.state === "COMPLETED"}
-              onPress={() => void punch(retryMode ?? (isWorking ? "check-out" : "check-in"))}
+              onPress={() => { if (needsConfirmation) void confirmPending();
+                else void punch(retryMode ?? (isWorking ? "check-out" : "check-in")); }}
             />
             {statusQuery.isError && statusQuery.data ? (
               <ErrorBanner message="Attendance status needs refreshing." onRetry={() => void statusQuery.refetch()} />

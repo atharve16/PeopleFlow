@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.data.mongodb.auto-index-creation=false",
         "management.health.mongo.enabled=false",
+        "management.endpoint.health.validate-group-membership=false",
         "app.gateway.shared-secret=local-test-shared-secret-at-least-32-characters"
 })
 @AutoConfigureMockMvc

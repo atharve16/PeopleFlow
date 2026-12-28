@@ -21,8 +21,8 @@ export function synchronizeAttendanceMutation(client: QueryClient, attendance: A
     ...(prev?.companyTimeZone ? { companyTimeZone: prev.companyTimeZone } : {}),
   }));
 
-  void client.invalidateQueries({ queryKey: attendanceKeys.myStatus() });
-  void client.invalidateQueries({ queryKey: attendanceKeys.myToday(attendance.workDate) });
+  // The mutation response already contains the new attendance state. Avoid an
+  // immediate status GET replacing it with an older in-flight response.
   void client.invalidateQueries({ queryKey: attendanceKeys.myHistories() });
   void client.invalidateQueries({ queryKey: attendanceKeys.myMonths() });
 }
