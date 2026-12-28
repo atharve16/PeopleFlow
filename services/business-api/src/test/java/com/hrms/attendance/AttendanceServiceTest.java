@@ -26,6 +26,7 @@ import org.springframework.data.domain.PageImpl;
 
 import java.time.LocalDate;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -84,6 +85,7 @@ class AttendanceServiceTest {
         employee.setEmploymentStatus(EmploymentStatus.ACTIVE);
         when(employees.findByUserId("user-1")).thenReturn(Optional.of(employee));
         when(time.companyDate()).thenReturn(today);
+        when(time.companyZoneId()).thenReturn(ZoneId.of("Asia/Kolkata"));
         AttendanceService service = new AttendanceService(records, employees,
                 mock(AttendanceScheduleService.class), mock(GeofenceService.class),
                 mock(AttendanceCalculationService.class), time, mock(AuditService.class),
@@ -101,7 +103,9 @@ class AttendanceServiceTest {
         when(records.findByEmployeeIdAndWorkDate("employee-1", today)).thenReturn(Optional.of(record));
         assertThat(service.status(principal).activeSession()).isTrue();
         assertThat(service.status(principal).lastCheckInAt()).isEqualTo("2026-12-27T09:00:00Z");
-        verify(records, times(3)).findByEmployeeIdAndWorkDate("employee-1", today);
+        assertThat(service.status(principal).companyDate()).isEqualTo("2026-12-27");
+        assertThat(service.status(principal).companyTimeZone()).isEqualTo("Asia/Kolkata");
+        verify(records, times(5)).findByEmployeeIdAndWorkDate("employee-1", today);
         verifyNoMoreInteractions(records);
     }
 
@@ -112,6 +116,7 @@ class AttendanceServiceTest {
         CompanyTimeProvider time = mock(CompanyTimeProvider.class);
         LocalDate today = LocalDate.of(2026, 12, 27);
         when(time.companyDate()).thenReturn(today);
+        when(time.companyZoneId()).thenReturn(ZoneId.of("UTC"));
         AttendanceService service = new AttendanceService(records, employees,
                 mock(AttendanceScheduleService.class), mock(GeofenceService.class),
                 mock(AttendanceCalculationService.class), time, mock(AuditService.class),
@@ -119,8 +124,9 @@ class AttendanceServiceTest {
         AuthPrincipal verified = new AuthPrincipal("user-1", "employee@example.com", UserRole.EMPLOYEE, "employee-1");
 
         assertThat(service.status(verified).activeSession()).isFalse();
+        assertThat(service.status(verified).companyTimeZone()).isEqualTo("UTC");
         verifyNoInteractions(employees);
-        verify(records).findByEmployeeIdAndWorkDate("employee-1", today);
+        verify(records, times(2)).findByEmployeeIdAndWorkDate("employee-1", today);
     }
     @Test
     void returnsZeroSummaryForEmptyCollection() {

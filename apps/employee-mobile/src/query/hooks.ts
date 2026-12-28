@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { business } from "../api";
 import { ApiError } from "../errors";
-import { monthDateRange } from "../attendance-time";
+import { monthDateRange, setCompanyTimeZone } from "../attendance-time";
 import type {
   Attendance,
   AttendanceStatus,
@@ -57,7 +57,11 @@ export function useMyProfile(enabled = true) {
 export function useMyAttendanceStatus(enabled = true) {
   return useQuery({
     queryKey: attendanceKeys.myStatus(),
-    queryFn: ({ signal }) => business<AttendanceStatus>("attendance/me/status", "GET", undefined, undefined, signal),
+    queryFn: async ({ signal }) => {
+      const status = await business<AttendanceStatus>("attendance/me/status", "GET", undefined, undefined, signal);
+      setCompanyTimeZone(status.companyTimeZone);
+      return status;
+    },
     staleTime: 30_000,
     refetchInterval: 60_000,
     refetchOnReconnect: true,

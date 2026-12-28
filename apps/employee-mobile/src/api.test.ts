@@ -43,6 +43,84 @@ describe("employee API client", () => {
     expect(store.get("peopleflow.employee.pending-punch")).toBe("{unreadable");
     vi.unstubAllGlobals();
   });
+  it("preserves unresolved keys across logout and account switching without cross-account access", async () => {
+    const other = { ...user, id: "user-2", employeeId: "employee-2", email: "other@example.com" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))
+      .mockResolvedValueOnce(ok({ loggedOut: true }))
+      .mockResolvedValueOnce(ok({ user: other, accessToken: "access-2", refreshToken: "refresh-2" }))
+      .mockResolvedValueOnce(ok({ user, accessToken: "access-3", refreshToken: "refresh-3" })));
+    const api = await client();
+    await api.verifyOtp(user.email, "123456");
+    await api.savePendingPunch("check-in", "account-one-key-123456", "2026-12-28");
+    await api.logout();
+    expect(store.has("peopleflow.employee.pending-punch.user-1")).toBe(true);
+    await api.verifyOtp(other.email, "123456");
+    expect(await api.loadPendingPunch()).toBeNull();
+    await expect(api.clearPendingPunch("account-one-key-123456", user.id))
+      .rejects.toMatchObject({ code: "SESSION_CHANGED" });
+    await api.savePendingPunch("check-out", "account-two-key-123456", "2026-12-28");
+    await api.verifyOtp(user.email, "123456");
+    expect(await api.loadPendingPunch()).toMatchObject({ key: "account-one-key-123456", userId: user.id });
+    expect(store.has("peopleflow.employee.pending-punch.user-2")).toBe(true);
+    vi.unstubAllGlobals();
+  });
+  it("migrates a legacy pending key only when its owner signs in", async () => {
+    const other = { ...user, id: "user-2", employeeId: "employee-2", email: "other@example.com" };
+    store.set("peopleflow.employee.pending-punch", JSON.stringify({ userId: user.id, mode: "check-in", key: "legacy-punch-key-123456", workDate: "2026-12-28" }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok({ user: other, accessToken: "access-2", refreshToken: "refresh-2" }))
+      .mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" })));
+    const api = await client();
+    await api.verifyOtp(other.email, "123456");
+    expect(await api.loadPendingPunch()).toBeNull();
+    expect(store.has("peopleflow.employee.pending-punch")).toBe(true);
+    await api.verifyOtp(user.email, "123456");
+    expect(await api.loadPendingPunch()).toMatchObject({ key: "legacy-punch-key-123456" });
+    expect(store.has("peopleflow.employee.pending-punch")).toBe(false);
+    vi.unstubAllGlobals();
+  });
+  it("archives an unresolved prior-day key without losing its identity across a restart", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))));
+    const api = await client();
+    await api.verifyOtp(user.email, "123456");
+    await api.savePendingPunch("check-in", "old-unrecorded-key-123456", "2026-12-27");
+    await api.archivePendingPunch("old-unrecorded-key-123456", user.id);
+    expect(await api.loadPendingPunch()).toBeNull();
+    expect(await api.loadArchivedPunches()).toMatchObject([{ key: "old-unrecorded-key-123456" }]);
+    vi.resetModules();
+    const restored = await client();
+    await restored.currentUser();
+    expect(await restored.loadArchivedPunches()).toMatchObject([{ key: "old-unrecorded-key-123456" }]);
+    await restored.clearArchivedPunch("old-unrecorded-key-123456", user.id);
+    expect(await restored.loadArchivedPunches()).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+  it("does not rewrite an existing logical operation with the same key and a different action", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" })));
+    const api = await client();
+    await api.verifyOtp(user.email, "123456");
+    await api.savePendingPunch("check-in", "stable-operation-123456", "2026-12-28");
+    await expect(api.savePendingPunch("check-out", "stable-operation-123456", "2026-12-28"))
+      .rejects.toMatchObject({ code: "PENDING_PUNCH_EXISTS" });
+    expect(await api.loadPendingPunch()).toMatchObject({ mode: "check-in", key: "stable-operation-123456" });
+    vi.unstubAllGlobals();
+  });
+  it("does not expose archived punch keys to a different account", async () => {
+    const other = { ...user, id: "user-2", employeeId: "employee-2", email: "other@example.com" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))
+      .mockResolvedValueOnce(ok({ user: other, accessToken: "access-2", refreshToken: "refresh-2" }))
+      .mockResolvedValueOnce(ok({ user, accessToken: "access-3", refreshToken: "refresh-3" })));
+    const api = await client();
+    await api.verifyOtp(user.email, "123456");
+    await api.savePendingPunch("check-in", "private-archive-key-123456", "2026-12-27");
+    await api.archivePendingPunch("private-archive-key-123456", user.id);
+    await api.verifyOtp(other.email, "123456");
+    expect(await api.loadArchivedPunches()).toEqual([]);
+    await expect(api.clearArchivedPunch("private-archive-key-123456", user.id))
+      .rejects.toMatchObject({ code: "SESSION_CHANGED" });
+    await api.verifyOtp(user.email, "123456");
+    expect(await api.loadArchivedPunches()).toMatchObject([{ key: "private-archive-key-123456" }]);
+    vi.unstubAllGlobals();
+  });
 
   it("treats an unreadable successful punch response as ambiguous", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))

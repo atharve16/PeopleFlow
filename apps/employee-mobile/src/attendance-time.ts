@@ -1,4 +1,14 @@
-export const COMPANY_TIMEZONE = "Asia/Kolkata";
+export let COMPANY_TIMEZONE = "Asia/Kolkata";
+
+export function setCompanyTimeZone(zone?: string): void {
+  if (!zone) return;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone }).format(new Date());
+    COMPANY_TIMEZONE = zone;
+  } catch {
+    // The server date remains authoritative for punch decisions when this device lacks the zone.
+  }
+}
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",

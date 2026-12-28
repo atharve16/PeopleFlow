@@ -57,6 +57,8 @@ export type AttendanceStatus = {
   activeSession: boolean;
   attendance: Attendance | null;
   lastCheckInAt: string | null;
+  companyDate?: string;
+  companyTimeZone?: string;
 };
 
 export type Correction = {

@@ -202,7 +202,8 @@ public class AttendanceService {
                     .max(String::compareTo)
                     .orElse(null);
         }
-        return new AttendanceStatusResponse(active, returnRecord == null ? null : AttendanceResponse.from(returnRecord), last);
+        return new AttendanceStatusResponse(active, returnRecord == null ? null : AttendanceResponse.from(returnRecord),
+                last, today.toString(), time.companyZoneId().getId());
     }
 
     public Optional<PunchOperationResponse> punchOperation(AuthPrincipal principal, String key) {

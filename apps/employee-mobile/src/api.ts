@@ -2,7 +2,9 @@ import * as SecureStore from "expo-secure-store";
 import { ApiError } from "./errors";
 
 const STORAGE_KEY = "peopleflow.employee.refresh";
-const PENDING_PUNCH_KEY = "peopleflow.employee.pending-punch";
+const LEGACY_PENDING_PUNCH_KEY = "peopleflow.employee.pending-punch";
+const pendingPunchKey = (userId: string) => `${LEGACY_PENDING_PUNCH_KEY}.${userId}`;
+const archivedPunchKey = (userId: string) => `${LEGACY_PENDING_PUNCH_KEY}.archive.${userId}`;
 const configuredOrigin = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/, "");
 let accessToken: string | null = null;
 let restoredUser: EmployeeUser | null = null;
@@ -26,44 +28,102 @@ export type EmployeeUser = {
 };
 type Envelope<T> = { success: boolean; message?: string; data: T; timestamp?: string };
 type Credentials = { accessToken: string; refreshToken: string; user: EmployeeUser };
-export type PendingPunch = { userId: string; mode: "check-in" | "check-out"; key: string; workDate: string };
+export type PunchBaseline = { activeSession: boolean; recordId: string | null; sessionIds: string[]; openSessionId: string | null };
+export type PendingPunch = { userId: string; mode: "check-in" | "check-out"; key: string; workDate: string; baseline?: PunchBaseline };
 
 export async function loadPendingPunch(): Promise<PendingPunch | null> {
-  const raw = await SecureStore.getItemAsync(PENDING_PUNCH_KEY);
+  if (!restoredUser) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
+  const userId = restoredUser.id;
+  const key = pendingPunchKey(userId);
+  const stored = await SecureStore.getItemAsync(key);
+  const raw = stored ?? await SecureStore.getItemAsync(LEGACY_PENDING_PUNCH_KEY);
+  if (restoredUser?.id !== userId) throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed.");
   if (!raw) return null;
   let pending: PendingPunch;
   try { pending = JSON.parse(raw) as PendingPunch; }
   catch { throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch state is unreadable."); }
   if (!pending || typeof pending !== "object")
     throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch state is invalid.");
-  if (!restoredUser) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
   if (typeof pending.userId !== "string" || !pending.userId)
     throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch state is invalid.");
-  if (pending.userId !== restoredUser.id) {
-    await SecureStore.deleteItemAsync(PENDING_PUNCH_KEY);
+  if (pending.userId !== userId) {
+    if (stored) throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch account does not match.");
     return null;
   }
   if (!["check-in", "check-out"].includes(pending.mode) ||
       !/^[A-Za-z0-9_-]{16,100}$/.test(pending.key) ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(pending.workDate)) {
+      !/^\d{4}-\d{2}-\d{2}$/.test(pending.workDate) ||
+      (pending.baseline !== undefined && (!pending.baseline || typeof pending.baseline.activeSession !== "boolean" ||
+        !Array.isArray(pending.baseline.sessionIds) || !pending.baseline.sessionIds.every((id) => typeof id === "string") ||
+        (pending.baseline.recordId !== null && typeof pending.baseline.recordId !== "string") ||
+        (pending.baseline.openSessionId !== null && typeof pending.baseline.openSessionId !== "string")))) {
     throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch state is invalid.");
+  }
+  if (!stored) {
+    await SecureStore.setItemAsync(key, raw);
+    await SecureStore.deleteItemAsync(LEGACY_PENDING_PUNCH_KEY);
   }
   return pending;
 }
 
-export async function savePendingPunch(mode: PendingPunch["mode"], key: string, workDate: string): Promise<void> {
+export async function savePendingPunch(mode: PendingPunch["mode"], key: string, workDate: string, baseline?: PunchBaseline): Promise<void> {
   if (!restoredUser) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
-  await SecureStore.setItemAsync(PENDING_PUNCH_KEY, JSON.stringify({ userId: restoredUser.id, mode, key, workDate }));
+  const userId = restoredUser.id;
+  const storageKey = pendingPunchKey(userId);
+  const previous = await loadPendingPunch();
+  if (restoredUser?.id !== userId) throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed.");
+  if (previous) {
+    if (previous.key !== key || previous.mode !== mode || previous.workDate !== workDate)
+      throw new ApiError(0, "PENDING_PUNCH_EXISTS", "Resolve the previous punch before starting another.");
+    return;
+  }
+  await SecureStore.setItemAsync(storageKey, JSON.stringify({ userId, mode, key, workDate, baseline }));
 }
 
-export async function clearPendingPunch(key?: string): Promise<void> {
+export async function clearPendingPunch(key: string, userId = restoredUser?.id): Promise<void> {
+  if (!userId || restoredUser?.id !== userId)
+    throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed.");
+  const storageKey = pendingPunchKey(userId);
+  const current = await SecureStore.getItemAsync(storageKey);
+  if (restoredUser?.id !== userId) throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed.");
+  if (!current) return;
   if (key) {
-    const current = await SecureStore.getItemAsync(PENDING_PUNCH_KEY);
-    if (!current) return;
     try { if ((JSON.parse(current) as PendingPunch).key !== key) return; }
-    catch { /* Remove malformed local state. */ }
+    catch { throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch state is unreadable."); }
   }
-  await SecureStore.deleteItemAsync(PENDING_PUNCH_KEY);
+  await SecureStore.deleteItemAsync(storageKey);
+}
+
+export async function loadArchivedPunches(): Promise<PendingPunch[]> {
+  if (!restoredUser) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
+  const userId = restoredUser.id;
+  const raw = await SecureStore.getItemAsync(archivedPunchKey(userId));
+  if (restoredUser?.id !== userId) throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed.");
+  if (!raw) return [];
+  try {
+    const archived = JSON.parse(raw) as PendingPunch[];
+    if (Array.isArray(archived) && archived.every((p) => p && p.userId === userId &&
+      ["check-in", "check-out"].includes(p.mode) && /^[A-Za-z0-9_-]{16,100}$/.test(p.key))) return archived;
+  } catch { /* Invalid archive is handled below. */ }
+  throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch history is unreadable.");
+}
+
+export async function archivePendingPunch(key: string, userId: string): Promise<void> {
+  if (restoredUser?.id !== userId) throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed.");
+  const pending = await loadPendingPunch();
+  if (!pending || pending.key !== key) throw new ApiError(0, "PENDING_PUNCH_CORRUPT", "Saved punch key changed.");
+  const archived = await loadArchivedPunches();
+  if (!archived.some((item) => item.key === key)) {
+    await SecureStore.setItemAsync(archivedPunchKey(userId), JSON.stringify([...archived, pending]));
+  }
+  await clearPendingPunch(key, userId);
+}
+
+export async function clearArchivedPunch(key: string, userId: string): Promise<void> {
+  if (restoredUser?.id !== userId) throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed.");
+  const archived = await loadArchivedPunches();
+  if (archived.some((item) => item.key === key))
+    await SecureStore.setItemAsync(archivedPunchKey(userId), JSON.stringify(archived.filter((item) => item.key !== key)));
 }
 
 export function setSessionExpiredHandler(handler: (() => void) | null): void {
@@ -181,7 +241,7 @@ export async function logout(): Promise<boolean> {
     if (refreshToken) { await request("/api/auth/logout", jsonBody({ applicationType: "employee", refreshToken })); revoked = true; }
   } catch {
     // Clear device credentials even when offline; this device cannot reuse them.
-  } finally { await clearCredentials(); await clearPendingPunch(); }
+  } finally { await clearCredentials(); }
   return revoked;
 }
 
