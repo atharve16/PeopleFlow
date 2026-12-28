@@ -133,6 +133,7 @@ class InternalGatewayAuthenticationFilterTest {
         filter.doFilter(attendance, new MockHttpServletResponse(), (req, res) ->
                 observed.set((AuthPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()));
         assertThat(observed.get().userId()).isEqualTo("employee-id");
+        assertThat(observed.get().employeeId()).isEqualTo("emp-1");
 
         MockHttpServletRequest auth = new MockHttpServletRequest("POST", "/api/v1/auth/request-otp");
         auth.addHeader("X-HRMS-Internal-Secret", SECRET);

@@ -18,7 +18,6 @@ import {
   useMyLeaves,
   useMyPayrollList,
   useMyProfile,
-  useMyTodayAttendance,
   useUnreadCount,
   useUpcomingHolidays,
 } from "../query/hooks";
@@ -65,22 +64,22 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
   const today = companyTodayIso();
   const clock = companyClockSummary();
 
-  const profileQuery = useMyProfile();
   const statusQuery = useMyAttendanceStatus();
-  const todayQuery = useMyTodayAttendance(today);
+  const secondaryEnabled = lowerSectionsVisible && statusQuery.isSuccess;
+  const profileQuery = useMyProfile(secondaryEnabled);
   const historyQuery = useMyAttendanceHistory({
     page: 0,
     limit: 5,
     sortBy: "workDate",
     sortDirection: "desc",
-  }, lowerSectionsVisible);
-  const balancesQuery = useLeaveBalances();
-  const leavesQuery = useMyLeaves(0, 3, lowerSectionsVisible);
-  const approvedTodayLeavesQuery = useMyApprovedLeavesForDate(today);
-  const todayHolidayQuery = useHolidaysForDate(today);
-  const holidaysQuery = useUpcomingHolidays(lowerSectionsVisible);
-  const unreadQuery = useUnreadCount();
-  const payrollQuery = useMyPayrollList(0, 1);
+  }, secondaryEnabled);
+  const balancesQuery = useLeaveBalances(secondaryEnabled);
+  const leavesQuery = useMyLeaves(0, 3, secondaryEnabled);
+  const approvedTodayLeavesQuery = useMyApprovedLeavesForDate(today, secondaryEnabled);
+  const todayHolidayQuery = useHolidaysForDate(today, secondaryEnabled);
+  const holidaysQuery = useUpcomingHolidays(secondaryEnabled);
+  const unreadQuery = useUnreadCount(secondaryEnabled);
+  const payrollQuery = useMyPayrollList(0, 1, secondaryEnabled);
 
   const isRefreshing =
     statusQuery.isRefetching ||
@@ -92,19 +91,11 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
     payrollQuery.isRefetching;
 
   const refreshAll = () => {
-    setLowerSectionsVisible(true);
     void Promise.all([
-      profileQuery.refetch(),
       statusQuery.refetch(),
-      todayQuery.refetch(),
-      historyQuery.refetch(),
-      balancesQuery.refetch(),
-      leavesQuery.refetch(),
-      approvedTodayLeavesQuery.refetch(),
-      todayHolidayQuery.refetch(),
-      holidaysQuery.refetch(),
-      unreadQuery.refetch(),
-      payrollQuery.refetch(),
+      ...(secondaryEnabled ? [profileQuery.refetch(), historyQuery.refetch(), balancesQuery.refetch(),
+        leavesQuery.refetch(), approvedTodayLeavesQuery.refetch(), todayHolidayQuery.refetch(),
+        holidaysQuery.refetch(), unreadQuery.refetch(), payrollQuery.refetch()] : []),
     ]);
   };
 
@@ -125,9 +116,7 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
   const latestPayroll = payrollQuery.data?.items?.[0] ?? null;
   const upcomingHoliday = holidaysQuery.data?.[0] ?? null;
   const workedMinutesToday =
-    statusQuery.data?.attendance?.totalWorkedMinutes ??
-    todayQuery.data?.totalWorkedMinutes ??
-    0;
+    statusQuery.data?.attendance?.totalWorkedMinutes ?? 0;
 
   return (
     <Screen refreshing={isRefreshing} onRefresh={refreshAll} onScroll={(offsetY) => { if (offsetY > 180) setLowerSectionsVisible(true); }}>
@@ -155,10 +144,12 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
       {/* Attendance Check-in / Check-out */}
       <AttendancePunchCard
         statusData={statusQuery.data ?? null}
-        todayRecord={todayQuery.data ?? null}
+        todayRecord={null}
         holidays={todayHolidayQuery.data ?? []}
         approvedLeaves={approvedTodayLeavesQuery.data?.content ?? []}
         loading={statusQuery.isLoading}
+        actionEnabled={statusQuery.isSuccess && !statusQuery.isFetching}
+        statusUpdatedAt={statusQuery.dataUpdatedAt}
         error={statusQuery.isError ? message(statusQuery.error) : null}
         onRetry={() => void statusQuery.refetch()}
       />
@@ -187,7 +178,9 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           style={({ pressed }) => [local.statCard, pressed && local.pressed]}
         >
           <Text style={local.statLabel}>Leave balance</Text>
-          {balancesQuery.isLoading ? (
+          {!secondaryEnabled ? (
+            <Text style={local.statValue}>—</Text>
+          ) : balancesQuery.isLoading ? (
             <SkeletonBox width="55%" height={20} />
           ) : balancesQuery.isError && !balancesQuery.data ? (
             <Text style={local.statError}>Unavailable</Text>
@@ -208,7 +201,9 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
             <Text style={local.statLabel}>Notifications</Text>
             {unreadCount !== null && unreadCount > 0 && <View style={local.unreadDot} />}
           </View>
-          {unreadQuery.isLoading ? (
+          {!secondaryEnabled ? (
+            <Text style={local.statValue}>—</Text>
+          ) : unreadQuery.isLoading ? (
             <SkeletonBox width="40%" height={20} />
           ) : unreadQuery.isError && !unreadQuery.data ? (
             <Text style={local.statError}>Unavailable</Text>
@@ -224,7 +219,9 @@ export function HomeScreen({ open }: { open: (tab: EmployeeTab) => void }) {
           style={({ pressed }) => [local.statCard, pressed && local.pressed]}
         >
           <Text style={local.statLabel}>Latest pay</Text>
-          {payrollQuery.isLoading ? (
+          {!secondaryEnabled ? (
+            <Text style={local.statValue}>—</Text>
+          ) : payrollQuery.isLoading ? (
             <SkeletonBox width="70%" height={20} />
           ) : payrollQuery.isError && !payrollQuery.data ? (
             <Text style={local.statError}>Unavailable</Text>

@@ -1,10 +1,14 @@
 package com.hrms.attendance.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.time.LocalDate;
 
 public class AttendanceSession {
     private String sessionId;
+    private String checkInRequestId;
+    private String checkOutRequestId;
+    private java.util.List<String> punchRequestIds = new java.util.ArrayList<>();
     private Instant checkInAt;
     private Instant checkOutAt;
     private GpsEvidence checkInLocation;
@@ -24,6 +28,12 @@ public class AttendanceSession {
 
     public String getSessionId() { return sessionId; }
     public void setSessionId(String v) { sessionId = v; }
+    @JsonIgnore public String getCheckInRequestId() { return checkInRequestId; }
+    public void setCheckInRequestId(String v) { checkInRequestId = v; }
+    @JsonIgnore public String getCheckOutRequestId() { return checkOutRequestId; }
+    public void setCheckOutRequestId(String v) { checkOutRequestId = v; }
+    @JsonIgnore public java.util.List<String> getPunchRequestIds() { if (punchRequestIds == null) punchRequestIds = new java.util.ArrayList<>(); return punchRequestIds; }
+    public void setPunchRequestIds(java.util.List<String> v) { punchRequestIds = v; }
     public Instant getCheckInAt() { return checkInAt; }
     public void setCheckInAt(Instant v) { checkInAt = v; }
     public Instant getCheckOutAt() { return checkOutAt; }

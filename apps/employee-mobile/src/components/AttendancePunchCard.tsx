@@ -19,6 +19,8 @@ type Props = {
   holidays?: Holiday[];
   approvedLeaves?: Leave[];
   loading?: boolean;
+  actionEnabled?: boolean;
+  statusUpdatedAt?: number;
   error?: string | null;
   onRetry?: () => void;
 };
@@ -29,12 +31,14 @@ export function AttendancePunchCard({
   holidays = [],
   approvedLeaves = [],
   loading,
+  actionEnabled = true,
+  statusUpdatedAt,
   error,
   onRetry,
 }: Props) {
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const { punch, phase, isPending, errorMessage, successMessage, lastAccuracyMeters } =
-    useAttendancePunch();
+  const { punch, phase, isPending, errorMessage, successMessage, lastAccuracyMeters, retryMode } =
+    useAttendancePunch(statusData);
 
   useEffect(() => {
     const interval = setInterval(() => setNowMs(Date.now()), 15_000);
@@ -47,6 +51,7 @@ export function AttendancePunchCard({
   const sessions = attendance?.sessions ?? [];
   const hasSessionsToday =
     sessions.length > 0 && attendance?.workDate === clock.dateIso;
+  const statusFresh = Boolean(statusUpdatedAt && nowMs - statusUpdatedAt < 90_000);
 
   const todayHoliday = holidays.find((h) => h.date?.slice(0, 10) === clock.dateIso) ?? null;
   const todayLeave =
@@ -116,6 +121,10 @@ export function AttendancePunchCard({
         ? isActive
           ? "Recording check-out…"
           : "Recording check-in…"
+        : phase === "reconciling"
+          ? "Confirming attendance…"
+        : retryMode
+          ? retryMode === "check-in" ? "Retry Check In" : "Retry Check Out"
         : isActive
           ? "Check Out"
           : isCompletedToday
@@ -215,12 +224,17 @@ export function AttendancePunchCard({
       <Button
         title={buttonLabel}
         loading={isPending}
-        disabled={isPending || !statusData}
+        disabled={isPending || !statusData || !actionEnabled || !statusFresh}
         danger={isActive}
         secondary={isCompletedToday}
-        onPress={() => void punch(isActive ? "check-out" : "check-in")}
+        onPress={() => void punch(retryMode ?? (isActive ? "check-out" : "check-in"))}
         style={local.ctaButton}
       />
+      {statusData && error ? (
+        <ErrorBanner message={`Attendance status needs refreshing: ${error}`} onRetry={onRetry} />
+      ) : statusData && !statusFresh && !isPending ? (
+        <ErrorBanner message="Attendance status is out of date. Refresh before punching." onRetry={onRetry} />
+      ) : null}
 
       <Text style={local.geofenceNote}>
         Office geofence verification required

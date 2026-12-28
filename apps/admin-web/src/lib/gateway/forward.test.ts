@@ -30,8 +30,26 @@ beforeEach(() => {
 });
 
 describe("employee gateway", () => {
+  it("forwards a punch idempotency key and request ID without forwarding the bearer token", async () => {
+    auth.validateSessionId.mockResolvedValue({ user: { id: "507f1f77bcf86cd799439012", role: "EMPLOYEE", status: "ACTIVE", applicationType: "employee" } });
+    const token = issueEmployeeAccessToken("507f1f77bcf86cd799439011").accessToken;
+    const req = new NextRequest("http://localhost:3000/api/v1/attendance/check-in", {
+      method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json",
+        "idempotency-key": "request-key-123456", "x-request-id": "mobile-request-1" },
+      body: JSON.stringify({ latitude: 12, longitude: 77, accuracyMeters: 10 }),
+    });
+    const result = await forwardBusinessRequest(req, ["attendance", "check-in"]);
+    const upstreamHeaders = new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers);
+    expect(result.status).toBe(200);
+    expect(upstreamHeaders.get("idempotency-key")).toBe("request-key-123456");
+    expect(upstreamHeaders.get("x-request-id")).toBe("mobile-request-1");
+    expect(result.headers.get("x-request-id")).toBe("mobile-request-1");
+    expect(upstreamHeaders.has("authorization")).toBe(false);
+  });
   it("allows only reviewed employee paths and forwards the current employee actor", async () => {
     expect(allowedEmployeeRoute("GET", ["notifications", "unread-count"])).toBe(true);
+    expect(allowedEmployeeRoute("GET", ["attendance", "me", "punches", "request-key-123456"])).toBe(true);
+    expect(allowedEmployeeRoute("GET", ["attendance", "me", "punches", ".."])).toBe(false);
     expect(allowedEmployeeRoute("PATCH", ["notifications", "item-1", "read"])).toBe(true);
     expect(allowedEmployeeRoute("POST", ["admin", "employees"])).toBe(false);
     const employeeId = "507f1f77bcf86cd799439012";

@@ -17,6 +17,8 @@ export function synchronizeAttendanceMutation(client: QueryClient, attendance: A
     activeSession: attendance.activeSession,
     attendance,
     lastCheckInAt: latestCheckIn ?? prev?.lastCheckInAt ?? null,
+    ...(prev?.companyDate ? { companyDate: prev.companyDate } : {}),
+    ...(prev?.companyTimeZone ? { companyTimeZone: prev.companyTimeZone } : {}),
   }));
 
   void client.invalidateQueries({ queryKey: attendanceKeys.myStatus() });
