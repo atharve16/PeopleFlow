@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { ApiError } from "./errors";
+import { parseAttendanceStatus } from "./attendance-status";
 
 const STORAGE_KEY = "peopleflow.employee.refresh";
 const LEGACY_PENDING_PUNCH_KEY = "peopleflow.employee.pending-punch";
@@ -152,6 +153,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let envelope: Envelope<T>;
     try { envelope = await response.json() as Envelope<T>; }
     catch { throw new ApiError(response.status, "UNREADABLE_RESPONSE", `PeopleFlow returned an unreadable response (${response.status}).`); }
+    if (!envelope || typeof envelope !== "object" || typeof envelope.success !== "boolean")
+      throw new ApiError(response.status, "UNREADABLE_RESPONSE", `PeopleFlow returned an invalid response (${response.status}).`);
     if (!response.ok || envelope.success === false) {
       const data = envelope.data as { code?: unknown } | null;
       const code = data && typeof data.code === "string" ? data.code : null;
@@ -255,15 +258,30 @@ export async function business<T>(path: string, method = "GET", body?: unknown, 
   const actorUserId = activeEmployeeUserId();
   if (!actorUserId) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
   const requestId = newRequestId();
+  const attendanceRoute = path === "attendance/me/status" ? "attendance/me/status"
+    : path.startsWith("attendance/me/punches/") ? "attendance/me/punches/:key"
+    : path.startsWith("attendance/me?date=") ? "attendance/me?date=:date"
+    : path === "attendance/check-in" || path === "attendance/check-out" ? path : null;
   const send = async () => {
-    const result = await request<T>(`/api/v1/${path}`, {
-      method, signal, headers: { Authorization: `Bearer ${accessToken}`, "X-Request-ID": requestId,
-        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (activeEmployeeUserId() !== actorUserId)
-      throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed during this request.");
-    return result;
+    const started = Date.now();
+    let outcome = "success";
+    try {
+      const rawResult = await request<T>(`/api/v1/${path}`, {
+        method, signal, headers: { Authorization: `Bearer ${accessToken}`, "X-Request-ID": requestId,
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (activeEmployeeUserId() !== actorUserId)
+        throw new ApiError(401, "SESSION_CHANGED", "The signed-in account changed during this request.");
+      return path === "attendance/me/status" ? parseAttendanceStatus(rawResult) as T : rawResult;
+    } catch (error) {
+      outcome = error instanceof ApiError ? `${error.status}:${error.code ?? "UNKNOWN"}` : "UNEXPECTED_ERROR";
+      throw error;
+    } finally {
+      if (attendanceRoute) console.info("event=mobile_attendance_request", {
+        requestId, route: attendanceRoute, method, durationMs: Date.now() - started, outcome,
+      });
+    }
   };
   try { return await send(); }
   catch (error) { if (!(error instanceof ApiError) || error.status !== 401 || error.code === "SESSION_CHANGED") throw error; }

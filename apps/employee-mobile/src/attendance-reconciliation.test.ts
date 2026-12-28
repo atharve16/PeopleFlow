@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PendingPunch } from "./api";
 import type { AttendanceStatus } from "./models";
 import { ApiError } from "./errors";
-import { classifyPunchReconciliation, punchBaseline, requiresPunchReconciliation, resolvePunchReconciliation } from "./attendance-reconciliation";
+import { classifyPunchReconciliation, punchBaseline, requiresPendingVerification, requiresPunchReconciliation, resolvePunchReconciliation } from "./attendance-reconciliation";
 
 const date = "2026-12-27";
 const empty: AttendanceStatus = { activeSession: false, attendance: null, lastCheckInAt: null, companyDate: date };
@@ -24,6 +24,17 @@ const pending = (mode: PendingPunch["mode"], before: AttendanceStatus, key = "di
   ({ userId: "user-1", mode, key, workDate: date, baseline: punchBaseline(before) });
 
 describe("punch reconciliation outcomes", () => {
+  it("does not offer a replay when a pending check-in already sees an active session", () => {
+    expect(requiresPendingVerification("check-in", "OPERATION_STATE_UNKNOWN", true)).toBe(true);
+    expect(requiresPendingVerification("check-in", "OPERATION_NOT_FOUND_AND_STATE_UNCHANGED", true)).toBe(true);
+    expect(requiresPendingVerification("check-in", "OPERATION_NOT_FOUND_AND_STATE_UNCHANGED", false)).toBe(false);
+    expect(requiresPendingVerification(null, null, true)).toBe(false);
+  });
+  it("does not offer a replay when a pending check-out already sees a closed session", () => {
+    expect(requiresPendingVerification("check-out", "OPERATION_STATE_UNKNOWN", false)).toBe(true);
+    expect(requiresPendingVerification("check-out", "OPERATION_NOT_FOUND_AND_STATE_UNCHANGED", false)).toBe(true);
+    expect(requiresPendingVerification("check-out", "OPERATION_NOT_FOUND_AND_STATE_UNCHANGED", true)).toBe(false);
+  });
   it("A: resolves a competing check-in with another key without claiming this key succeeded", () => {
     expect(classifyPunchReconciliation(pending("check-in", empty), null, active))
       .toBe("OPERATION_SUPERSEDED_BY_ANOTHER_ACTION");

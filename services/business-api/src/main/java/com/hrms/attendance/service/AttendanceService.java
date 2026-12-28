@@ -136,6 +136,8 @@ public class AttendanceService {
 
     @Transactional
     public AttendanceResponse checkOut(AuthPrincipal principal, GpsRequest request, String requestId) {
+        long started = System.nanoTime();
+        try {
         validatePunchRequestId(requestId);
         Employee e = employee(principal);
         AttendanceResponse prior = priorPunch(e.getId(), requestId, false);
@@ -174,6 +176,9 @@ public class AttendanceService {
                     Map.of("employeeId", e.getId(), "sessionId", s.getSessionId()), null);
             return AttendanceResponse.from(open.record());
         }
+        } finally {
+            log.info("event=attendance_checkout_service requestId={} durationMs={}", requestId(), elapsedMs(started));
+        }
     }
 
     public Optional<AttendanceResponse> mine(AuthPrincipal p, LocalDate date) {
@@ -187,11 +192,14 @@ public class AttendanceService {
     }
 
     public AttendanceStatusResponse status(AuthPrincipal p) {
+        long started = System.nanoTime();
         // The gateway filter has already verified the employee in this request.
         String employeeId = p.employeeId() != null ? p.employeeId() : employee(p).getId();
         LocalDate today = time.companyDate();
         // Midnight closure is scheduled and recovered on startup. Status must remain a read.
+        long lookupStarted = System.nanoTime();
         AttendanceRecord returnRecord = records.findByEmployeeIdAndWorkDate(employeeId, today).orElse(null);
+        long lookupMs = elapsedMs(lookupStarted);
         boolean active = returnRecord != null && returnRecord.getSessions().stream()
                 .anyMatch(s -> s.getStatus() == SessionStatus.OPEN);
         String last = null;
@@ -202,8 +210,12 @@ public class AttendanceService {
                     .max(String::compareTo)
                     .orElse(null);
         }
-        return new AttendanceStatusResponse(active, returnRecord == null ? null : AttendanceResponse.from(returnRecord),
+        AttendanceStatusResponse response = new AttendanceStatusResponse(active,
+                returnRecord == null ? null : AttendanceResponse.from(returnRecord),
                 last, today.toString(), time.companyZoneId().getId());
+        log.info("event=attendance_status_service requestId={} lookupMs={} durationMs={} hasRecord={}",
+                requestId(), lookupMs, elapsedMs(started), returnRecord != null);
+        return response;
     }
 
     public Optional<PunchOperationResponse> punchOperation(AuthPrincipal principal, String key) {

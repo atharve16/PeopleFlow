@@ -132,6 +132,27 @@ describe("employee API client", () => {
       .rejects.toMatchObject({ status: 200, code: "UNREADABLE_RESPONSE" });
     vi.unstubAllGlobals();
   });
+  it("rejects a malformed 200 status response without enabling a punch", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))
+      .mockResolvedValueOnce(ok(null));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await client();
+    await api.verifyOtp(user.email, "123456");
+    await expect(api.business("attendance/me/status")).rejects.toMatchObject({
+      status: 200, code: "INVALID_ATTENDANCE_STATUS",
+    });
+    vi.unstubAllGlobals();
+  });
+  it("rejects an invalid 200 envelope with a clear response error", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok({ user, accessToken: "access-1", refreshToken: "refresh-1" }))
+      .mockResolvedValueOnce(new Response("null", { status: 200 })));
+    const api = await client();
+    await api.verifyOtp(user.email, "123456");
+    await expect(api.business("attendance/me/status")).rejects.toMatchObject({
+      status: 200, code: "UNREADABLE_RESPONSE",
+    });
+    vi.unstubAllGlobals();
+  });
   it("can confirm a committed punch after the response is lost without resubmitting", async () => {
     const key = "committed-request-123456";
     let committed = false;

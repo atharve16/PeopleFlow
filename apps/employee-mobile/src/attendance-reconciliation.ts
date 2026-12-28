@@ -15,6 +15,15 @@ export type ReconciliationOutcome =
   | "OPERATION_STATE_UNKNOWN"
   | "OPERATION_KEY_ACTION_MISMATCH";
 
+export function requiresPendingVerification(
+  mode: PendingPunch["mode"] | null,
+  outcome: ReconciliationOutcome | null,
+  activeSession: boolean,
+): boolean {
+  return Boolean(mode && (outcome !== "OPERATION_NOT_FOUND_AND_STATE_UNCHANGED" ||
+    (mode === "check-in" ? activeSession : !activeSession)));
+}
+
 export function requiresPunchReconciliation(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status === 409 ||
     error.status >= 500 || error.code === "UNREADABLE_RESPONSE" || error.code === "SESSION_CHANGED");

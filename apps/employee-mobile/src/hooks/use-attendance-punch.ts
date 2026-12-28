@@ -6,6 +6,7 @@ import { activeEmployeeUserId, archivePendingPunch, business, clearArchivedPunch
   loadArchivedPunches, loadPendingPunch, newRequestId, savePendingPunch, type PendingPunch } from "../api";
 import { companyTodayIso, setCompanyTimeZone } from "../attendance-time";
 import { operationMatches, punchBaseline, requiresPunchReconciliation, resolvePunchReconciliation, type PunchOperation } from "../attendance-reconciliation";
+import type { ReconciliationOutcome } from "../attendance-reconciliation";
 import { ApiError } from "../errors";
 import type { Attendance, AttendanceStatus } from "../models";
 import { attendanceKeys } from "../query/keys";
@@ -19,6 +20,9 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
   const reconciliationInFlight = useRef(false);
   const unresolved = useRef<PendingPunch | null>(null);
   const [retryMode, setRetryMode] = useState<"check-in" | "check-out" | null>(null);
+  const [reconciliationOutcome, setReconciliationOutcome] = useState<ReconciliationOutcome | null>(null);
+  const lastAutoReconcileAt = useRef(0);
+  const archiveScanned = useRef(false);
   const [restoringPending, setRestoringPending] = useState(true);
   const [storageBlocked, setStorageBlocked] = useState(false);
   const client = useQueryClient();
@@ -29,17 +33,22 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
 
   const checkInMutation = useCheckInMutation();
   const checkOutMutation = useCheckOutMutation();
+  const statusAvailable = Boolean(statusData);
 
   const reconcile = useCallback(async (pending: PendingPunch) => {
     if (activeEmployeeUserId() !== pending.userId) return null;
     if (reconciliationInFlight.current) return null;
     reconciliationInFlight.current = true;
+    lastAutoReconcileAt.current = Date.now();
     setPhase("reconciling");
     try {
       const { operation, status, relevantStatus, outcome } = await resolvePunchReconciliation(pending,
         (key) => business<PunchOperation | null>(`attendance/me/punches/${key}`),
         () => business<AttendanceStatus>("attendance/me/status"),
         (date) => business<Attendance | null>(`attendance/me?date=${date}`));
+      if (activeEmployeeUserId() !== pending.userId) return null;
+      setReconciliationOutcome(outcome);
+      await client.cancelQueries({ queryKey: attendanceKeys.myStatus() });
       if (activeEmployeeUserId() !== pending.userId) return null;
       setCompanyTimeZone(status.companyTimeZone);
       client.setQueryData(attendanceKeys.myStatus(), status);
@@ -48,7 +57,6 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
         if (status.attendance) client.setQueryData(attendanceKeys.myToday(status.attendance.workDate), status.attendance);
         void client.invalidateQueries({ queryKey: attendanceKeys.myHistories() });
         void client.invalidateQueries({ queryKey: attendanceKeys.myMonths() });
-        void client.invalidateQueries({ queryKey: attendanceKeys.myStatus() });
         await clearPendingPunch(pending.key, pending.userId);
         unresolved.current = null;
         setRetryMode(null);
@@ -66,7 +74,6 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
         if (relevantStatus.attendance) client.setQueryData(attendanceKeys.myToday(relevantStatus.attendance.workDate), relevantStatus.attendance);
         void client.invalidateQueries({ queryKey: attendanceKeys.myHistories() });
         void client.invalidateQueries({ queryKey: attendanceKeys.myMonths() });
-        void client.invalidateQueries({ queryKey: attendanceKeys.myStatus() });
         await archivePendingPunch(pending.key, pending.userId);
         unresolved.current = null;
         setRetryMode(null);
@@ -87,8 +94,14 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
         ? "The previous punch could not be resolved. Its key is saved; refresh attendance when connected."
         : "This punch is not recorded yet. Retry the same action safely.");
       return null;
-    } catch {
-      setErrorMessage("Attendance status is still unknown. Retry the same action to check safely.");
+    } catch (error) {
+      setReconciliationOutcome("OPERATION_STATE_UNKNOWN");
+      console.warn("event=attendance_reconciliation_failed", {
+        code: error instanceof ApiError ? error.code : "UNEXPECTED_ERROR",
+        status: error instanceof ApiError ? error.status : null,
+        type: error instanceof Error ? error.name : typeof error,
+      });
+      setErrorMessage("The previous punch could not be verified. Check your connection, then verify it again. Its key is saved.");
       return null;
     } finally {
       reconciliationInFlight.current = false;
@@ -118,9 +131,9 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
   }, [reconcile]);
 
   useEffect(() => {
-    if (restoringPending || storageBlocked) return;
+    if (restoringPending || storageBlocked || !statusAvailable || archiveScanned.current) return;
     let mounted = true;
-    void (async () => {
+    const timer = setTimeout(() => { archiveScanned.current = true; void (async () => {
       try {
         const archived = await loadArchivedPunches();
         if (archived.length && !unresolved.current)
@@ -150,13 +163,14 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
           setErrorMessage("Saved punch history is unreadable. Attendance actions are paused.");
         }
       }
-    })();
-    return () => { mounted = false; };
-  }, [restoringPending, storageBlocked, client]);
+    })(); }, 10_000);
+    return () => { mounted = false; clearTimeout(timer); };
+  }, [restoringPending, storageBlocked, statusAvailable, client]);
 
   useEffect(() => {
     const pending = unresolved.current;
-    if (!pending || !statusData || restoringPending || inFlight.current) return;
+    if (!pending || !statusData || restoringPending || inFlight.current ||
+        Date.now() - lastAutoReconcileAt.current < 15_000) return;
     void reconcile(pending);
   }, [statusData, restoringPending, reconcile]);
 
@@ -164,6 +178,11 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
     setErrorMessage(null);
     setSuccessMessage(null);
   }, []);
+
+  const confirmPending = useCallback(async () => {
+    if (!unresolved.current || inFlight.current || restoringPending || storageBlocked) return null;
+    return reconcile(unresolved.current);
+  }, [reconcile, restoringPending, storageBlocked]);
 
   const punch = useCallback(
     async (mode: "check-in" | "check-out"): Promise<Attendance | null> => {
@@ -175,6 +194,10 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
       if (unresolved.current && unresolved.current.mode !== mode) {
         setErrorMessage("Confirm the previous attendance action before starting a different one.");
         return null;
+      }
+      if (unresolved.current && (reconciliationOutcome !== "OPERATION_NOT_FOUND_AND_STATE_UNCHANGED" ||
+          (mode === "check-in" ? statusData?.activeSession : !statusData?.activeSession))) {
+        return await reconcile(unresolved.current);
       }
       if (unresolved.current && unresolved.current.workDate !== (statusData?.companyDate ?? companyTodayIso())) {
         return await reconcile(unresolved.current);
@@ -240,9 +263,14 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
             : await checkOutMutation.mutateAsync({ ...payload, idempotencyKey });
 
         try { await clearPendingPunch(idempotencyKey, pending.userId); }
-        catch { setErrorMessage("Punch recorded, but saved retry state could not be cleared. It will be checked next time."); }
+        catch {
+          setStorageBlocked(true);
+          setErrorMessage("Punch recorded, but saved retry state could not be cleared. Attendance actions are paused.");
+          return result;
+        }
         unresolved.current = null;
         setRetryMode(null);
+        setReconciliationOutcome(null);
 
         const officeName = result.officeSnapshot?.name;
         setSuccessMessage(
@@ -272,7 +300,7 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
         punchInProgress = false;
       }
     },
-    [checkInMutation, checkOutMutation, reconcile, restoringPending, storageBlocked, statusData],
+    [checkInMutation, checkOutMutation, reconcile, reconciliationOutcome, restoringPending, storageBlocked, statusData],
   );
 
   return {
@@ -283,6 +311,8 @@ export function useAttendancePunch(statusData: AttendanceStatus | null) {
     successMessage,
     lastAccuracyMeters,
     retryMode,
+    reconciliationOutcome,
+    confirmPending,
     clearFeedback,
   };
 }
